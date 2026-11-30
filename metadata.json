@@ -1,0 +1,6 @@
+{
+  "name": "Starpede Math Blaster",
+  "description": "A kid-friendly iPad space-blaster arcade game inspired by Centipede Chaos with adaptive math rescue challenges, boss battles, same-iPad 2-player co-op, and online room-code multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
