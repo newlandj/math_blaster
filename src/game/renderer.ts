@@ -1,6 +1,5 @@
 import {
   CELL_SIZE,
-  PLAYER_MIN_Y,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../shared/simulation';
@@ -61,21 +60,14 @@ export function renderWorld(
     ctx.fill();
   }
 
-  // 3. Player defense zone boundary line
-  ctx.save();
-  ctx.strokeStyle = 'rgba(34, 211, 238, 0.14)';
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([8, 8]);
-  ctx.beginPath();
-  ctx.moveTo(16, PLAYER_MIN_Y - 16);
-  ctx.lineTo(WORLD_WIDTH - 16, PLAYER_MIN_Y - 16);
-  ctx.stroke();
-
-  // In Local 2P mode, draw subtle left/right touch divider in player zone
+  // 3. In Local 2P mode, draw subtle left/right touch divider near bottom
   if (world.mode === 'LOCAL_2P') {
+    ctx.save();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 8]);
     ctx.beginPath();
-    ctx.moveTo(WORLD_WIDTH / 2, PLAYER_MIN_Y - 12);
+    ctx.moveTo(WORLD_WIDTH / 2, WORLD_HEIGHT - 160);
     ctx.lineTo(WORLD_WIDTH / 2, WORLD_HEIGHT - 12);
     ctx.stroke();
 
@@ -87,8 +79,8 @@ export function renderWorld(
     ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
     ctx.textAlign = 'right';
     ctx.fillText('P2 DRAG ZONE', WORLD_WIDTH - 18, WORLD_HEIGHT - 12);
+    ctx.restore();
   }
-  ctx.restore();
 
   // 4. Space Crystal Asteroids
   for (const c of world.crystals) {

@@ -24,10 +24,12 @@ export const WORLD_HEIGHT = 840;
 export const CELL_SIZE = 30;
 export const GRID_COLS = WORLD_WIDTH / CELL_SIZE; // 24
 export const GRID_ROWS = WORLD_HEIGHT / CELL_SIZE; // 28
-export const PLAYER_MIN_Y = 21 * CELL_SIZE + 15; // row 21 center (645)
+export const PLAYER_MIN_Y = 24;
 export const PLAYER_MAX_Y = WORLD_HEIGHT - 24; // 816
 export const PLAYER_MIN_X = 24;
 export const PLAYER_MAX_X = WORLD_WIDTH - 24;
+const SPIDER_MIN_Y = 18 * CELL_SIZE; // 540
+const SEGMENT_SPACING = 26;
 
 let uidCounter = 1;
 function nextId(prefix: string): string {
@@ -125,7 +127,7 @@ function generateCrystalField(existing?: Crystal[]): Crystal[] {
       map.set(c.key, { ...c, poisoned: false });
     }
   }
-  const targetCount = 28;
+  const targetCount = 14;
   let attempts = 0;
   while (map.size < targetCount && attempts < 200) {
     attempts++;
@@ -153,10 +155,12 @@ function spawnCentipedeChain(
   dx: 1 | -1 = 1,
 ): CentipedeChain {
   const segments: CentipedeSegment[] = [];
-  const baseCol = dx === 1 ? Math.max(0, 6 - length) : Math.min(GRID_COLS - 1, GRID_COLS - 7 + length);
+  const headX =
+    dx === 1
+      ? clamp(24 + (length - 1) * SEGMENT_SPACING, 24, WORLD_WIDTH - 24)
+      : clamp(WORLD_WIDTH - 24 - (length - 1) * SEGMENT_SPACING, 24, WORLD_WIDTH - 24);
   for (let i = 0; i < length; i++) {
-    const offset = i * -dx;
-    const x = clamp((baseCol + offset) * CELL_SIZE + CELL_SIZE / 2, 15, WORLD_WIDTH - 15);
+    const x = clamp(headX - dx * i * SEGMENT_SPACING, 16, WORLD_WIDTH - 16);
     const y = startRow * CELL_SIZE + CELL_SIZE / 2;
     segments.push({
       id: nextId('seg'),
@@ -384,10 +388,11 @@ export function submitMathChoice(world: WorldSnapshot, choice: number): boolean 
         world.hazards = [];
         for (const chain of world.centipedes) {
           for (const seg of chain.segments) {
-            if (seg.y > PLAYER_MIN_Y - 30) {
+            if (seg.y > WORLD_HEIGHT - 220) {
               seg.y = 4 * CELL_SIZE + CELL_SIZE / 2;
               seg.diving = false;
               seg.dy = 1;
+              seg.targetRowY = null;
             }
           }
         }
@@ -609,24 +614,31 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
 
           maybeDropPowerUp(world, hitSeg.x, hitSeg.y, 0.1);
 
-          // Split chain
+          // Split chain cleanly: front stays headed forward, tail reverses & heads opposite way
           const before = chain.segments.slice(0, hitSegIdx);
           const after = chain.segments.slice(hitSegIdx + 1);
-          if (after.length > 0) {
-            after[0].isHead = true;
-            after[0].dx = (hitSeg.dx === 1 ? -1 : 1) as 1 | -1;
-          }
           if (before.length > 0 && after.length > 0) {
+            const leadDir = before[0].dx;
+            const reversedTail = [...after].reverse();
+            for (let k = 0; k < reversedTail.length; k++) {
+              reversedTail[k].isHead = k === 0;
+              reversedTail[k].dx = (leadDir === 1 ? -1 : 1) as 1 | -1;
+              reversedTail[k].targetRowY = null;
+              reversedTail[k].diving = false;
+            }
             chain.segments = before;
             world.centipedes.push({
               id: nextId('chain'),
-              segments: after,
+              segments: reversedTail,
               speed: chain.speed,
             });
             addFloatingText(world, hitSeg.x, hitSeg.y - 26, 'SPLIT!', '#FDE047');
           } else if (before.length > 0) {
             chain.segments = before;
           } else if (after.length > 0) {
+            after[0].isHead = true;
+            after[0].dx = hitSeg.dx;
+            after[0].dy = hitSeg.dy;
             chain.segments = after;
           } else {
             world.centipedes.splice(cIdx, 1);
@@ -687,56 +699,74 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
   }
   world.bullets = remainingBullets;
 
-  // 3. Move Centipedes
+  // 3. Move Centipedes (head navigates, body segments follow linked chain)
   for (const chain of world.centipedes) {
+    if (chain.segments.length === 0) continue;
     const moveDist = chain.speed * dt;
-    for (let i = 0; i < chain.segments.length; i++) {
-      const seg = chain.segments[i];
-      if (seg.diving) {
-        seg.y += chain.speed * 1.45 * dt;
-        if (seg.y >= 26 * CELL_SIZE + CELL_SIZE / 2) {
-          seg.y = 26 * CELL_SIZE + CELL_SIZE / 2;
-          seg.diving = false;
-          seg.dy = -1;
-        }
-        continue;
-      }
+    const head = chain.segments[0];
+    head.isHead = true;
 
-      if (seg.targetRowY !== null) {
-        const dirY = seg.targetRowY > seg.y ? 1 : -1;
-        seg.y += dirY * moveDist * 1.35;
-        if ((dirY === 1 && seg.y >= seg.targetRowY) || (dirY === -1 && seg.y <= seg.targetRowY)) {
-          seg.y = seg.targetRowY;
-          seg.targetRowY = null;
-        }
-        continue;
+    if (head.diving) {
+      head.y += chain.speed * 1.45 * dt;
+      if (head.y >= 26 * CELL_SIZE + CELL_SIZE / 2) {
+        head.y = 26 * CELL_SIZE + CELL_SIZE / 2;
+        head.diving = false;
+        head.dy = -1;
       }
-
-      const nextX = seg.x + seg.dx * moveDist;
-      const curRow = toRow(seg.y);
-      const aheadCol = toCol(nextX + seg.dx * 12);
+    } else if (head.targetRowY !== null) {
+      const dirY = head.targetRowY > head.y ? 1 : -1;
+      head.y += dirY * moveDist * 1.35;
+      if ((dirY === 1 && head.y >= head.targetRowY) || (dirY === -1 && head.y <= head.targetRowY)) {
+        head.y = head.targetRowY;
+        head.targetRowY = null;
+      }
+    } else {
+      const nextX = head.x + head.dx * moveDist;
+      const curRow = toRow(head.y);
+      const aheadCol = toCol(nextX + head.dx * 12);
       const hitWall = nextX <= 15 || nextX >= WORLD_WIDTH - 15;
       const aheadCrystal = crystalMap.get(cellKey(aheadCol, curRow));
 
       if (hitWall || aheadCrystal) {
         if (aheadCrystal?.poisoned && curRow < 25) {
-          seg.diving = true;
+          head.diving = true;
         } else {
-          let nextRow = curRow + seg.dy;
+          let nextRow = curRow + head.dy;
           if (nextRow >= GRID_ROWS - 1) {
-            seg.dy = -1;
+            head.dy = -1;
             nextRow = curRow - 1;
-          } else if (curRow >= 21 && seg.dy === -1 && nextRow < 21) {
-            seg.dy = 1;
+          } else if (curRow >= 21 && head.dy === -1 && nextRow < 21) {
+            head.dy = 1;
             nextRow = curRow + 1;
           }
-          seg.dx = (seg.dx === 1 ? -1 : 1) as 1 | -1;
-          seg.targetRowY = clamp(nextRow, 1, GRID_ROWS - 2) * CELL_SIZE + CELL_SIZE / 2;
-          seg.x = clamp(seg.x, 16, WORLD_WIDTH - 16);
+          head.dx = (head.dx === 1 ? -1 : 1) as 1 | -1;
+          head.targetRowY = clamp(nextRow, 1, GRID_ROWS - 2) * CELL_SIZE + CELL_SIZE / 2;
+          head.x = clamp(head.x, 16, WORLD_WIDTH - 16);
         }
       } else {
-        seg.x = nextX;
+        head.x = nextX;
       }
+    }
+
+    for (let i = 1; i < chain.segments.length; i++) {
+      const prev = chain.segments[i - 1];
+      const seg = chain.segments[i];
+      seg.isHead = false;
+      const vx = prev.x - seg.x;
+      const vy = prev.y - seg.y;
+      const dist = Math.hypot(vx, vy);
+      if (dist > SEGMENT_SPACING) {
+        const pull = dist - SEGMENT_SPACING;
+        seg.x += (vx / dist) * pull;
+        seg.y += (vy / dist) * pull;
+      }
+      if (Math.abs(vx) > 0.5) {
+        seg.dx = vx > 0 ? 1 : -1;
+      } else {
+        seg.dx = prev.dx;
+      }
+      seg.dy = prev.dy;
+      seg.diving = prev.diving;
     }
 
     // Check Centipede collision with Players
@@ -775,7 +805,7 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
         id: nextId('hz'),
         kind: 'SPIDER',
         x: fromLeft ? -16 : WORLD_WIDTH + 16,
-        y: PLAYER_MIN_Y + 40,
+        y: SPIDER_MIN_Y + 80,
         vx: (fromLeft ? 1 : -1) * (135 + world.stats.wave * 8),
         vy: 120,
         hp: 1,
@@ -805,8 +835,8 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
     if (hz.kind === 'SPIDER') {
       hz.x += hz.vx * dt;
       hz.y += hz.vy * dt;
-      if (hz.y < PLAYER_MIN_Y - 40) {
-        hz.y = PLAYER_MIN_Y - 40;
+      if (hz.y < SPIDER_MIN_Y) {
+        hz.y = SPIDER_MIN_Y;
         hz.vy = Math.abs(hz.vy);
       } else if (hz.y > PLAYER_MAX_Y) {
         hz.y = PLAYER_MAX_Y;
@@ -827,7 +857,7 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
         hz.timer = 0;
         const col = toCol(hz.x);
         const row = toRow(hz.y);
-        if (row >= 3 && row <= 24 && Math.random() < 0.55) {
+        if (row >= 3 && row <= 24 && Math.random() < 0.28) {
           const key = cellKey(col, row);
           if (!crystalMap.has(key)) {
             const cr: Crystal = { key, col, row, hp: 4, maxHp: 4, poisoned: false };
@@ -895,6 +925,16 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
     if (boss.droneTimer <= 0 && world.centipedes.length < 2) {
       boss.droneTimer = 6.5;
       world.centipedes.push(spawnCentipedeChain(4, 175, 4, Math.random() < 0.5 ? 1 : -1));
+    }
+
+    for (const p of world.players) {
+      if (!p.alive) continue;
+      if (
+        Math.abs(p.x - boss.x) <= boss.width / 2 + 12 &&
+        Math.abs(p.y - boss.y) <= boss.height / 2 + 12
+      ) {
+        damagePlayer(world, p);
+      }
     }
   }
 
