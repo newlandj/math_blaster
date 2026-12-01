@@ -1,16 +1,17 @@
 import {
   createInitialMathState,
   evaluateMathAnswer,
+  generateMathPrompt,
   startMathChallenge,
 } from './mathEngine';
 import type {
+  BossKind,
   BossState,
   Bullet,
   CentipedeChain,
   CentipedeSegment,
   Crystal,
   GameMode,
-  GameSoundEvent,
   Hazard,
   PlayerInputPayload,
   PlayerState,
@@ -67,8 +68,10 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
         fireCooldown: 0,
         lives: 3,
         maxLives: 5,
-        shieldTimer: 2.5,
-        invulnTimer: 2.5,
+        hp: 3,
+        maxHp: 3,
+        shieldTimer: 0,
+        invulnTimer: 1.5,
         weaponType: 'STANDARD',
         weaponTimer: 0,
         score: 0,
@@ -90,8 +93,10 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
       fireCooldown: 0,
       lives: 3,
       maxLives: 5,
-      shieldTimer: 2.5,
-      invulnTimer: 2.5,
+      hp: 3,
+      maxHp: 3,
+      shieldTimer: 0,
+      invulnTimer: 1.5,
       weaponType: 'STANDARD',
       weaponTimer: 0,
       score: 0,
@@ -109,8 +114,10 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
       fireCooldown: 0,
       lives: 3,
       maxLives: 5,
-      shieldTimer: 2.5,
-      invulnTimer: 2.5,
+      hp: 3,
+      maxHp: 3,
+      shieldTimer: 0,
+      invulnTimer: 1.5,
       weaponType: 'STANDARD',
       weaponTimer: 0,
       score: 0,
@@ -120,19 +127,35 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
   ];
 }
 
-function generateCrystalField(existing?: Crystal[]): Crystal[] {
+function generateCrystalField(
+  existing?: Crystal[],
+  targetCount = 14,
+  players?: PlayerState[],
+): Crystal[] {
   const map = new Map<string, Crystal>();
   if (existing) {
     for (const c of existing) {
-      map.set(c.key, { ...c, poisoned: false });
+      const cx = c.col * CELL_SIZE + CELL_SIZE / 2;
+      const cy = c.row * CELL_SIZE + CELL_SIZE / 2;
+      const overlapsPlayer = players?.some(
+        (p) => p.alive && Math.abs(p.x - cx) < 32 && Math.abs(p.y - cy) < 32,
+      );
+      if (!overlapsPlayer) {
+        map.set(c.key, { ...c, poisoned: false });
+      }
     }
   }
-  const targetCount = 14;
   let attempts = 0;
-  while (map.size < targetCount && attempts < 200) {
+  while (map.size < targetCount && attempts < 300) {
     attempts++;
     const col = Math.floor(Math.random() * GRID_COLS);
-    const row = 2 + Math.floor(Math.random() * 18); // rows 2..19
+    const row = 2 + Math.floor(Math.random() * 19); // rows 2..20
+    const cx = col * CELL_SIZE + CELL_SIZE / 2;
+    const cy = row * CELL_SIZE + CELL_SIZE / 2;
+    const overlapsPlayer = players?.some(
+      (p) => p.alive && Math.abs(p.x - cx) < 34 && Math.abs(p.y - cy) < 34,
+    );
+    if (overlapsPlayer) continue;
     const key = cellKey(col, row);
     if (!map.has(key)) {
       map.set(key, {
@@ -153,6 +176,8 @@ function spawnCentipedeChain(
   speed: number,
   startRow = 1,
   dx: 1 | -1 = 1,
+  armoredHead = false,
+  armoredBody = false,
 ): CentipedeChain {
   const segments: CentipedeSegment[] = [];
   const headX =
@@ -162,6 +187,12 @@ function spawnCentipedeChain(
   for (let i = 0; i < length; i++) {
     const x = clamp(headX - dx * i * SEGMENT_SPACING, 16, WORLD_WIDTH - 16);
     const y = startRow * CELL_SIZE + CELL_SIZE / 2;
+    const hp =
+      i === 0 && armoredHead
+        ? 2
+        : i > 0 && armoredBody && i % 2 === 0
+        ? 2
+        : 1;
     segments.push({
       id: nextId('seg'),
       x,
@@ -171,7 +202,7 @@ function spawnCentipedeChain(
       isHead: i === 0,
       diving: false,
       targetRowY: null,
-      hp: 1,
+      hp,
     });
   }
   return {
@@ -181,27 +212,85 @@ function spawnCentipedeChain(
   };
 }
 
-function spawnBoss(wave: number): BossState {
-  const tier = Math.floor(wave / 3);
-  const maxHp = 26 + tier * 14;
+function spawnBoss(bossNumber: number): BossState {
+  const tier = Math.max(1, bossNumber);
+  const kinds: BossKind[] = ['BEE', 'BEETLE', 'TARANTULA'];
+  const kind = kinds[(tier - 1) % kinds.length];
+  const cycle = Math.floor((tier - 1) / kinds.length) + 1;
+  const baseName =
+    kind === 'BEE'
+      ? 'Cyber Hornet Queen'
+      : kind === 'BEETLE'
+      ? 'Titan Rhino Beetle'
+      : 'Nebula Tarantula';
+  const name = cycle > 1 ? `${baseName} Mk.${cycle}` : baseName;
+  const maxHp = 50 + tier * 20;
   return {
-    name: tier === 1 ? 'Starpede Queen' : `Omega Mothership Mk.${tier}`,
+    kind,
+    name,
     x: WORLD_WIDTH / 2,
     y: 112,
-    vx: 115 + tier * 18,
-    width: 196,
-    height: 76,
+    baseY: 112,
+    vx: (kind === 'BEE' ? 145 : kind === 'BEETLE' ? 115 : 132) + tier * 14,
+    width: kind === 'BEE' ? 168 : 184,
+    height: kind === 'BEE' ? 76 : 82,
     hp: maxHp,
     maxHp,
     phase: 1,
-    attackTimer: 1.4,
-    droneTimer: 5.5,
+    actionState: 'PATROL',
+    stateTimer: 0,
+    swoopTimer: 4.5,
+    attackTimer: 1.35,
+    droneTimer: 6.0,
     hitFlash: 0,
   };
 }
 
-export function isBossWave(wave: number): boolean {
-  return wave > 0 && wave % 3 === 0;
+function getLevelConfig(wave: number) {
+  if (wave === 1) {
+    return {
+      chainLengths: [12, 12, 12, 12, 12], // 60 total
+      initialChains: 1,
+      speed: 150,
+      crystalTarget: 14,
+      armoredHead: false,
+      armoredBody: false,
+    };
+  }
+  if (wave === 2) {
+    return {
+      chainLengths: [13, 13, 13, 13, 13, 13], // 78 total
+      initialChains: 2,
+      speed: 172,
+      crystalTarget: 18,
+      armoredHead: false,
+      armoredBody: false,
+    };
+  }
+  if (wave === 3) {
+    return {
+      chainLengths: [16, 16, 16, 16, 16, 16], // 96 total
+      initialChains: 2,
+      speed: 192,
+      crystalTarget: 22,
+      armoredHead: false,
+      armoredBody: false,
+    };
+  }
+  const chainCount = Math.min(8, 5 + Math.floor(wave / 2));
+  const segLen = Math.min(18, 13 + Math.floor(wave / 2));
+  return {
+    chainLengths: Array.from({ length: chainCount }, () => segLen),
+    initialChains: wave >= 6 ? 3 : 2,
+    speed: Math.min(300, 152 + (wave - 1) * 16),
+    crystalTarget: Math.min(34, 10 + wave * 4),
+    armoredHead: wave >= 4,
+    armoredBody: wave >= 6,
+  };
+}
+
+export function isBossWave(_wave: number): boolean {
+  return false;
 }
 
 export function createNewWorld(
@@ -210,15 +299,23 @@ export function createNewWorld(
 ): WorldSnapshot {
   const players = createPlayers(mode, names);
   const wave = 1;
+  const cfg = getLevelConfig(wave);
+  const initialChain = spawnCentipedeChain(cfg.chainLengths[0], cfg.speed, 1, 1);
+  const queuedChains = cfg.chainLengths.slice(1);
+  const totalCreatures = cfg.chainLengths.reduce((s, n) => s + n, 0);
+
   return {
     mode,
-    phase: 'PLAYING',
+    phase: 'LEVEL_TRANSITION',
     players,
-    centipedes: [spawnCentipedeChain(10, 145, 1, 1)],
-    crystals: generateCrystalField(),
+    centipedes: [initialChain],
+    queuedChains,
+    crystals: generateCrystalField(undefined, cfg.crystalTarget, players),
     bullets: [],
     hazards: [],
     powerUps: [],
+    mathDrops: [],
+    mathDropTimer: 8,
     boss: null,
     bossProjectiles: [],
     particles: [],
@@ -227,11 +324,23 @@ export function createNewWorld(
     stats: {
       totalScore: 0,
       wave,
+      isBossStage: false,
+      bossStageNumber: 0,
+      creaturesRemaining: totalCreatures,
+      creaturesTotal: totalCreatures,
       centipedesDefeated: 0,
       bossesDefeated: 0,
     },
-    bannerText: 'WAVE 1 · BLAST THE STARPEDE!',
-    bannerTimer: 2.2,
+    bannerText: 'LEVEL 1 · STARPEDE PATROL',
+    bannerSubtext: `${totalCreatures} Starpede segments · Solid crystals block your ship!`,
+    bannerTimer: 2.4,
+    transition: {
+      kind: 'INTRO',
+      timer: 1.5,
+      duration: 1.5,
+      title: 'LEVEL 1 · STARPEDE PATROL',
+      subtitle: `${totalCreatures} Starpede segments · Weave around solid crystals!`,
+    },
     events: [],
     tick: 0,
   };
@@ -301,30 +410,101 @@ function maybeDropPowerUp(world: WorldSnapshot, x: number, y: number, chance: nu
   });
 }
 
-function setupWave(world: WorldSnapshot, wave: number) {
+function pickSafeSpawnRow(players: PlayerState[], preferredRow = 1): number {
+  const candidateRows = [preferredRow, 1, 2, 3];
+  let bestRow = preferredRow;
+  let bestMinDist = -1;
+  for (const row of candidateRows) {
+    const ry = row * CELL_SIZE + CELL_SIZE / 2;
+    let minDist = 9999;
+    for (const p of players) {
+      if (!p.alive) continue;
+      minDist = Math.min(minDist, Math.abs(p.y - ry));
+    }
+    if (minDist > bestMinDist) {
+      bestMinDist = minDist;
+      bestRow = row;
+    }
+  }
+  return bestRow;
+}
+
+function setupStage(world: WorldSnapshot, wave: number, isBossStage: boolean) {
   world.stats.wave = wave;
+  world.stats.isBossStage = isBossStage;
   world.bullets = [];
   world.bossProjectiles = [];
   world.hazards = [];
-  world.crystals = generateCrystalField(world.crystals);
+  world.mathDrops = [];
 
-  if (isBossWave(wave)) {
-    world.boss = spawnBoss(wave);
-    world.centipedes = [spawnCentipedeChain(6, 150 + wave * 6, 1, 1)];
-    world.bannerText = `BOSS WAVE ${wave} · ${world.boss.name.toUpperCase()}!`;
-    world.bannerTimer = 2.8;
+  if (isBossStage) {
+    const bossNum = Math.max(1, Math.floor(wave / 3));
+    world.stats.bossStageNumber = bossNum;
+    const crystalTarget = Math.min(26, 14 + bossNum * 3);
+    world.crystals = generateCrystalField(world.crystals, crystalTarget, world.players);
+    world.boss = spawnBoss(bossNum);
+    const boss = world.boss;
+    world.centipedes = [
+      spawnCentipedeChain(5, 160 + bossNum * 12, pickSafeSpawnRow(world.players, 1), 1),
+    ];
+    world.queuedChains = [];
+    world.stats.creaturesTotal = boss.maxHp;
+    world.stats.creaturesRemaining = boss.hp;
+    world.bannerText = `BOSS ${bossNum} · ${boss.name.toUpperCase()}`;
+    world.bannerSubtext =
+      boss.kind === 'BEE'
+        ? 'Fires aimed stinger darts & dives through blocks!'
+        : boss.kind === 'BEETLE'
+        ? 'Launches plasma shells & charges straight down!'
+        : 'Throws sticky webs that trap ships & pounces!';
+    world.bannerTimer = 3.0;
     world.events.push('BOSS_ALERT');
   } else {
     world.boss = null;
-    const len = Math.min(18, 9 + wave * 2);
-    const speed = Math.min(285, 140 + wave * 15);
-    const chains: CentipedeChain[] = [spawnCentipedeChain(len, speed, 1, 1)];
-    if (wave >= 4) {
-      chains.push(spawnCentipedeChain(4 + Math.min(4, Math.floor(wave / 2)), speed * 1.06, 2, -1));
+    const cfg = getLevelConfig(wave);
+    world.crystals = generateCrystalField(world.crystals, cfg.crystalTarget, world.players);
+
+    const activeChains: CentipedeChain[] = [];
+    for (let i = 0; i < cfg.initialChains; i++) {
+      const row = pickSafeSpawnRow(world.players, i + 1);
+      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      activeChains.push(
+        spawnCentipedeChain(
+          cfg.chainLengths[i],
+          cfg.speed * (1 + i * 0.04),
+          row,
+          dir,
+          cfg.armoredHead,
+          cfg.armoredBody,
+        ),
+      );
     }
-    world.centipedes = chains;
-    world.bannerText = `WAVE ${wave} · INCOMING STARPEDES!`;
-    world.bannerTimer = 2.2;
+    world.centipedes = activeChains;
+    world.queuedChains = cfg.chainLengths.slice(cfg.initialChains);
+    const totalCreatures = cfg.chainLengths.reduce((s, n) => s + n, 0);
+    world.stats.creaturesTotal = totalCreatures;
+    world.stats.creaturesRemaining = totalCreatures;
+
+    if (wave === 2) {
+      world.bannerText = 'LEVEL 2 · SCORPION COMETS';
+      world.bannerSubtext = `${totalCreatures} Starpedes · ${cfg.crystalTarget} solid blocks & Scorpions!`;
+    } else if (wave === 3) {
+      world.bannerText = 'LEVEL 3 · FINAL APPROACH TO BOSS 1';
+      world.bannerSubtext = `${totalCreatures} Starpedes · Clear Level 3 to unlock Boss 1!`;
+    } else if (wave === 4) {
+      world.bannerText = 'LEVEL 4 · ARMORED HEAD SWARM';
+      world.bannerSubtext = `${totalCreatures} Starpedes · 2-hit Armored Heads & ${cfg.crystalTarget} blocks!`;
+    } else if (wave === 5) {
+      world.bannerText = 'LEVEL 5 · HYPER CRYSTAL MAZE';
+      world.bannerSubtext = `${totalCreatures} Starpedes · Dense blocks & fast hazards!`;
+    } else if (wave >= 6) {
+      world.bannerText = `LEVEL ${wave} · GALACTIC OVERDRIVE`;
+      world.bannerSubtext = `${totalCreatures} Armored Starpedes · ${cfg.crystalTarget} crystal blocks!`;
+    } else {
+      world.bannerText = `LEVEL ${wave} · STARPEDE ATTACK`;
+      world.bannerSubtext = `${totalCreatures} Starpedes · Faster pace!`;
+    }
+    world.bannerTimer = 2.6;
   }
 }
 
@@ -342,7 +522,8 @@ export function applyPowerUpToPlayers(world: WorldSnapshot, kind: PowerUpKind) {
     if (kind === 'HEART') {
       p.alive = true;
       p.lives = Math.min(p.maxLives, p.lives + 1);
-      p.invulnTimer = Math.max(p.invulnTimer, 2.0);
+      p.hp = p.maxHp;
+      p.invulnTimer = Math.max(p.invulnTimer, 1.5);
     } else if (kind === 'SHIELD') {
       p.shieldTimer = Math.max(p.shieldTimer, 10);
       p.invulnTimer = Math.max(p.invulnTimer, 2.5);
@@ -356,10 +537,39 @@ export function applyPowerUpToPlayers(world: WorldSnapshot, kind: PowerUpKind) {
   }
 }
 
+function startNextLevelWithIntro(world: WorldSnapshot) {
+  if (!world.stats.isBossStage && world.stats.wave % 3 === 0) {
+    setupStage(world, world.stats.wave, true);
+  } else {
+    setupStage(world, world.stats.wave + 1, false);
+  }
+  world.phase = 'LEVEL_TRANSITION';
+  world.transition = {
+    kind: 'INTRO',
+    timer: 1.65,
+    duration: 1.65,
+    title:
+      world.bannerText ||
+      (world.stats.isBossStage
+        ? `BOSS ${world.stats.bossStageNumber}`
+        : `LEVEL ${world.stats.wave}`),
+    subtitle: world.bannerSubtext,
+  };
+}
+
 export function submitMathChoice(world: WorldSnapshot, choice: number): boolean {
-  if (world.phase !== 'MATH_RESCUE' && world.phase !== 'WAVE_VAULT') {
+  if (
+    world.phase !== 'MATH_RESCUE' &&
+    world.phase !== 'WAVE_VAULT' &&
+    world.phase !== 'LEVEL_GATE'
+  ) {
     return false;
   }
+  if (world.math.showExplanation) {
+    return false;
+  }
+
+  const prevWrongAttempts = world.math.wrongAttemptsOnPrompt;
   const { nextMath, correct, challengeComplete } = evaluateMathAnswer(world.math, choice);
   world.math = nextMath;
 
@@ -376,16 +586,22 @@ export function submitMathChoice(world: WorldSnapshot, choice: number): boolean 
         for (const p of world.players) {
           p.alive = true;
           p.lives = 2;
-          p.invulnTimer = 3.2;
+          p.hp = p.maxHp;
+          p.invulnTimer = 2.5;
           p.shieldTimer = 4.0;
           p.x = p.id === 1 && world.players.length === 2 ? WORLD_WIDTH * 0.3 : p.id === 2 ? WORLD_WIDTH * 0.7 : WORLD_WIDTH / 2;
           p.y = WORLD_HEIGHT - 60;
           p.targetX = p.x;
           p.targetY = p.y;
         }
-        // Clear hazards & immediate bottom-row threats so revival feels safe!
+        // Clear hazards & reset boss swoop so revival feels fair!
         world.bossProjectiles = [];
         world.hazards = [];
+        if (world.boss) {
+          world.boss.actionState = 'PATROL';
+          world.boss.y = world.boss.baseY;
+          world.boss.swoopTimer = 4.5;
+        }
         for (const chain of world.centipedes) {
           for (const seg of chain.segments) {
             if (seg.y > WORLD_HEIGHT - 220) {
@@ -398,22 +614,63 @@ export function submitMathChoice(world: WorldSnapshot, choice: number): boolean 
         }
         world.phase = 'PLAYING';
         world.bannerText = isBoss ? 'SHIELDS RECHARGED · BOSS REMATCH!' : 'SHIELDS RESTORED · +2 LIVES!';
+        world.bannerSubtext = null;
         world.bannerTimer = 2.4;
         world.events.push('POWERUP');
+      } else if (world.phase === 'LEVEL_GATE') {
+        // 1st try -> Prize + Advance; 2nd try -> Advance with no prize
+        if (prevWrongAttempts === 0) {
+          const reward = world.math.rewardPending;
+          if (reward !== 'REVIVE' && reward !== 'BOSS_RETRY') {
+            applyPowerUpToPlayers(world, reward);
+          }
+          world.stats.totalScore += 300;
+          const p1 = world.players.find((p) => p.alive);
+          if (p1) {
+            p1.score += 300;
+            addFloatingText(world, p1.x, p1.y - 28, '+300 PRIZE!', '#FDE047');
+          }
+          world.events.push('POWERUP');
+        }
+        startNextLevelWithIntro(world);
       } else if (world.phase === 'WAVE_VAULT') {
         const reward = world.math.rewardPending;
         if (reward !== 'REVIVE' && reward !== 'BOSS_RETRY') {
           applyPowerUpToPlayers(world, reward);
         }
+        world.stats.totalScore += 250;
+        const p1 = world.players.find((p) => p.alive);
+        if (p1) {
+          p1.score += 250;
+          addFloatingText(world, p1.x, p1.y - 28, '+250 BONUS!', '#FDE047');
+        }
         world.phase = 'PLAYING';
-        setupWave(world, world.stats.wave + 1);
         world.events.push('POWERUP');
       }
     }
   } else {
     world.events.push('MATH_WRONG');
+    if (
+      (world.phase === 'LEVEL_GATE' || world.phase === 'WAVE_VAULT') &&
+      world.math.wrongAttemptsOnPrompt >= 2
+    ) {
+      world.math.showExplanation = true;
+    }
   }
   return correct;
+}
+
+export function acknowledgeMathExplanation(world: WorldSnapshot) {
+  if (!world.math.showExplanation) return;
+  world.math.showExplanation = false;
+  world.math.currentPrompt = null;
+  world.math.wrongAttemptsOnPrompt = 0;
+
+  if (world.phase === 'LEVEL_GATE') {
+    startNextLevelWithIntro(world);
+  } else if (world.phase === 'WAVE_VAULT') {
+    world.phase = 'PLAYING';
+  }
 }
 
 export function skipMathChallenge(world: WorldSnapshot) {
@@ -421,7 +678,8 @@ export function skipMathChallenge(world: WorldSnapshot) {
     world.phase = 'GAME_OVER';
   } else if (world.phase === 'WAVE_VAULT') {
     world.phase = 'PLAYING';
-    setupWave(world, world.stats.wave + 1);
+  } else if (world.phase === 'LEVEL_GATE') {
+    startNextLevelWithIntro(world);
   }
 }
 
@@ -429,22 +687,35 @@ function damagePlayer(world: WorldSnapshot, player: PlayerState) {
   if (!player.alive || player.invulnTimer > 0) return;
   if (player.shieldTimer > 0) {
     player.shieldTimer = 0;
-    player.invulnTimer = 2.0;
+    player.invulnTimer = 1.2;
     spawnParticles(world, player.x, player.y, '#34D399', 14);
     addFloatingText(world, player.x, player.y - 24, 'SHIELD SAVED!', '#34D399');
     world.events.push('POWERUP');
     return;
   }
 
-  player.lives -= 1;
-  player.invulnTimer = 2.4;
-  player.weaponType = 'STANDARD';
-  player.weaponTimer = 0;
-  spawnParticles(world, player.x, player.y, player.color, 18);
+  player.hp -= 1;
   world.events.push('PLAYER_HIT');
 
-  if (player.lives <= 0) {
+  if (player.hp > 0) {
+    player.invulnTimer = 0.85;
+    spawnParticles(world, player.x, player.y, '#FBBF24', 10);
+    addFloatingText(world, player.x, player.y - 24, `HULL ${player.hp}/${player.maxHp}`, '#FBBF24');
+    return;
+  }
+
+  player.lives -= 1;
+  player.weaponType = 'STANDARD';
+  player.weaponTimer = 0;
+  spawnParticles(world, player.x, player.y, player.color, 20);
+
+  if (player.lives > 0) {
+    player.hp = player.maxHp;
+    player.invulnTimer = 1.75;
+    addFloatingText(world, player.x, player.y - 24, 'LIFE LOST!', '#FB7185');
+  } else {
     player.lives = 0;
+    player.hp = 0;
     player.alive = false;
   }
 
@@ -469,17 +740,69 @@ function damagePlayer(world: WorldSnapshot, player: PlayerState) {
 
 export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
   world.events = [];
+  const dt = Math.min(0.05, Math.max(0.001, rawDt));
+
+  if (world.phase === 'LEVEL_TRANSITION') {
+    world.particles = world.particles
+      .map((pt) => ({
+        ...pt,
+        x: pt.x + pt.vx * dt,
+        y: pt.y + pt.vy * dt,
+        life: pt.life - dt,
+      }))
+      .filter((pt) => pt.life > 0);
+
+    world.floatingTexts = world.floatingTexts
+      .map((ft) => ({
+        ...ft,
+        y: ft.y - 36 * dt,
+        life: ft.life - dt,
+      }))
+      .filter((ft) => ft.life > 0);
+
+    world.transition.timer = Math.max(0, world.transition.timer - dt);
+    if (world.transition.timer <= 0) {
+      if (world.transition.kind === 'OUTRO') {
+        const rewards: PowerUpKind[] = ['TRIPLE', 'RAPID', 'SHIELD', 'HEART'];
+        const reward = rewards[world.stats.wave % rewards.length];
+        world.math = startMathChallenge(world.math, {
+          requiredCount: 1,
+          rewardPending: reward,
+          isBossRescue: false,
+        });
+        world.phase = 'LEVEL_GATE';
+        world.transition = {
+          kind: 'NONE',
+          timer: 0,
+          duration: 0,
+          title: '',
+          subtitle: null,
+        };
+      } else {
+        world.transition = {
+          kind: 'NONE',
+          timer: 0,
+          duration: 0,
+          title: '',
+          subtitle: null,
+        };
+        world.phase = 'PLAYING';
+      }
+    }
+    return world;
+  }
+
   if (world.phase !== 'PLAYING') {
     return world;
   }
 
-  const dt = Math.min(0.05, Math.max(0.001, rawDt));
   world.tick += 1;
 
   if (world.bannerTimer > 0) {
     world.bannerTimer = Math.max(0, world.bannerTimer - dt);
     if (world.bannerTimer === 0) {
       world.bannerText = null;
+      world.bannerSubtext = null;
     }
   }
 
@@ -489,7 +812,47 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
     crystalMap.set(c.key, c);
   }
 
-  // 1. Update players & auto-fire
+function resolvePlayerCrystalCollisions(
+  p: PlayerState,
+  crystals: Crystal[],
+): boolean {
+  const half = 11;
+  const radius = 13;
+  let collided = false;
+  for (let iter = 0; iter < 2; iter++) {
+    for (const c of crystals) {
+      const cx = c.col * CELL_SIZE + CELL_SIZE / 2;
+      const cy = c.row * CELL_SIZE + CELL_SIZE / 2;
+      const nearestX = clamp(p.x, cx - half, cx + half);
+      const nearestY = clamp(p.y, cy - half, cy + half);
+      const dx = p.x - nearestX;
+      const dy = p.y - nearestY;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < radius * radius) {
+        collided = true;
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          const push = radius - dist;
+          p.x += (dx / dist) * push;
+          p.y += (dy / dist) * push;
+        } else {
+          const overlapX = half + radius - Math.abs(p.x - cx);
+          const overlapY = half + radius - Math.abs(p.y - cy);
+          if (overlapX < overlapY) {
+            p.x += p.x >= cx ? overlapX : -overlapX;
+          } else {
+            p.y += p.y >= cy ? overlapY : -overlapY;
+          }
+        }
+        p.x = clamp(p.x, PLAYER_MIN_X, PLAYER_MAX_X);
+        p.y = clamp(p.y, PLAYER_MIN_Y, PLAYER_MAX_Y);
+      }
+    }
+  }
+  return collided;
+}
+
+  // 1. Update players & auto-fire (sub-stepped so ships cannot fly through crystal blocks)
   for (const p of world.players) {
     if (!p.alive) continue;
     p.invulnTimer = Math.max(0, p.invulnTimer - dt);
@@ -501,10 +864,30 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
       }
     }
 
-    // Smooth responsive tracking toward targetX / targetY
     const lerp = Math.min(1, dt * 22);
-    p.x = clamp(p.x + (p.targetX - p.x) * lerp, PLAYER_MIN_X, PLAYER_MAX_X);
-    p.y = clamp(p.y + (p.targetY - p.y) * lerp, PLAYER_MIN_Y, PLAYER_MAX_Y);
+    const totalDx = (p.targetX - p.x) * lerp;
+    const totalDy = (p.targetY - p.y) * lerp;
+    const stepDist = Math.hypot(totalDx, totalDy);
+    const subSteps = Math.max(1, Math.min(8, Math.ceil(stepDist / 9)));
+    const stepDx = totalDx / subSteps;
+    const stepDy = totalDy / subSteps;
+    let hitBlock = false;
+    for (let s = 0; s < subSteps; s++) {
+      p.x = clamp(p.x + stepDx, PLAYER_MIN_X, PLAYER_MAX_X);
+      p.y = clamp(p.y + stepDy, PLAYER_MIN_Y, PLAYER_MAX_Y);
+      if (resolvePlayerCrystalCollisions(p, world.crystals)) {
+        hitBlock = true;
+      }
+    }
+    if (hitBlock) {
+      const leashDx = p.targetX - p.x;
+      const leashDy = p.targetY - p.y;
+      const leashDist = Math.hypot(leashDx, leashDy);
+      if (leashDist > 48) {
+        p.targetX = clamp(p.x + (leashDx / leashDist) * 48, PLAYER_MIN_X, PLAYER_MAX_X);
+        p.targetY = clamp(p.y + (leashDy / leashDist) * 48, PLAYER_MIN_Y, PLAYER_MAX_Y);
+      }
+    }
 
     p.fireCooldown = Math.max(0, p.fireCooldown - dt);
     if (p.firing && p.fireCooldown <= 0 && world.bullets.length < 36) {
@@ -568,10 +951,17 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
           world.stats.bossesDefeated += 1;
           spawnParticles(world, boss.x, boss.y, '#FB923C', 32);
           spawnParticles(world, boss.x, boss.y, '#22D3EE', 24);
+          for (const chain of world.centipedes) {
+            for (const seg of chain.segments) {
+              spawnParticles(world, seg.x, seg.y, '#34D399', 6);
+            }
+          }
           addFloatingText(world, boss.x, boss.y, '+1500 BOSS CLEAR!', '#FBBF24');
           maybeDropPowerUp(world, boss.x, boss.y, 1.0);
           world.boss = null;
           world.bossProjectiles = [];
+          world.centipedes = [];
+          world.queuedChains = [];
           world.events.push('EXPLOSION');
         }
       }
@@ -594,18 +984,31 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
         if (hitSegIdx !== -1) {
           consumed = true;
           const hitSeg = chain.segments[hitSegIdx];
+          hitSeg.hp -= 1;
+          if (hitSeg.hp > 0) {
+            addScore(world, b.ownerId, 25);
+            spawnParticles(world, hitSeg.x, hitSeg.y, '#FDE047', 6);
+            world.events.push('HIT');
+            break;
+          }
+
           const pts = hitSeg.isHead ? 100 : 50;
           addScore(world, b.ownerId, pts);
           spawnParticles(world, hitSeg.x, hitSeg.y, hitSeg.isHead ? '#34D399' : '#22D3EE', 10);
           addFloatingText(world, hitSeg.x, hitSeg.y - 10, `+${pts}`, '#34D399');
           world.events.push('EXPLOSION');
 
-          // Spawn a space crystal where segment popped (unless in bottom 2 rows)
+          // Spawn a space crystal where segment popped (skip if overlapping a player!)
           const col = toCol(hitSeg.x);
           const row = toRow(hitSeg.y);
           if (row >= 1 && row <= 25) {
             const key = cellKey(col, row);
-            if (!crystalMap.has(key)) {
+            const cx = col * CELL_SIZE + CELL_SIZE / 2;
+            const cy = row * CELL_SIZE + CELL_SIZE / 2;
+            const overlapsPlayer = world.players.some(
+              (p) => p.alive && Math.abs(p.x - cx) < 28 && Math.abs(p.y - cy) < 28,
+            );
+            if (!crystalMap.has(key) && !overlapsPlayer) {
               const newCrystal: Crystal = { key, col, row, hp: 4, maxHp: 4, poisoned: false };
               crystalMap.set(key, newCrystal);
               world.crystals.push(newCrystal);
@@ -667,6 +1070,28 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
             maybeDropPowerUp(world, hz.x, hz.y, 0.25);
             world.hazards.splice(hIdx, 1);
             world.events.push('EXPLOSION');
+          }
+          break;
+        }
+      }
+    }
+
+    // Check Boss Sticky Web hits (players can shoot webs to clear them!)
+    if (!consumed) {
+      for (let wIdx = 0; wIdx < world.bossProjectiles.length; wIdx++) {
+        const bp = world.bossProjectiles[wIdx];
+        if (bp.kind !== 'WEB') continue;
+        const dx = b.x - bp.x;
+        const dy = b.y - bp.y;
+        if (dx * dx + dy * dy <= (bp.radius + 6) * (bp.radius + 6)) {
+          consumed = true;
+          bp.hp -= 1;
+          spawnParticles(world, b.x, b.y, '#E9D5FF', 5);
+          world.events.push('HIT');
+          if (bp.hp <= 0) {
+            addScore(world, b.ownerId, 100);
+            addFloatingText(world, bp.x, bp.y - 10, '+100 WEB CLEARED!', '#E9D5FF');
+            world.bossProjectiles.splice(wIdx, 1);
           }
           break;
         }
@@ -782,8 +1207,28 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
     }
   }
 
-  // 4. Spawn & update Hazards (Spider, Flea, Scorpion)
-  if (world.hazards.length < 2 && Math.random() < dt * (0.24 + world.stats.wave * 0.03)) {
+  // 3b. Spawn queued Starpede reinforcement waves so each level stays lively (~1 min)
+  const activeSegCount = world.centipedes.reduce((s, c) => s + c.segments.length, 0);
+  const maxConcurrentChains = world.stats.wave >= 6 ? 3 : world.stats.wave >= 2 ? 2 : 1;
+  if (
+    !world.stats.isBossStage &&
+    world.queuedChains.length > 0 &&
+    (world.centipedes.length === 0 ||
+      (world.centipedes.length < maxConcurrentChains && activeSegCount <= 6))
+  ) {
+    const nextLen = world.queuedChains.shift()!;
+    const cfg = getLevelConfig(world.stats.wave);
+    const dir: 1 | -1 = world.queuedChains.length % 2 === 0 ? 1 : -1;
+    const row = pickSafeSpawnRow(world.players, 1);
+    world.centipedes.push(
+      spawnCentipedeChain(nextLen, cfg.speed, row, dir, cfg.armoredHead, cfg.armoredBody),
+    );
+    addFloatingText(world, WORLD_WIDTH / 2, row * CELL_SIZE + 16, 'NEW STARPEDE WAVE!', '#38BDF8');
+  }
+
+  // 4. Spawn & update Hazards (Spider, Flea, Scorpion) — flying bad guys pass freely over crystals
+  const maxHazards = world.stats.wave >= 6 ? 4 : world.stats.wave >= 3 ? 3 : world.stats.wave >= 2 ? 2 : 1;
+  if (world.hazards.length < maxHazards && Math.random() < dt * (0.24 + world.stats.wave * 0.05)) {
     const roll = Math.random();
     const bottomCrystals = world.crystals.filter((c) => c.row >= 20).length;
     if (bottomCrystals < 4 && roll < 0.45) {
@@ -891,33 +1336,122 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
   }
   world.hazards = nextHazards;
 
-  // 5. Update Boss & Projectiles
+  // 5. Update Boss (Distinct Behaviors, Dive-Eat Lunges & Unique Projectiles)
   if (world.boss) {
     const boss = world.boss;
     boss.hitFlash = Math.max(0, boss.hitFlash - dt);
-    const speedMult = boss.phase === 2 ? 1.35 : 1;
-    boss.x += boss.vx * speedMult * dt;
-    if (boss.x < boss.width / 2 + 16) {
-      boss.x = boss.width / 2 + 16;
-      boss.vx = Math.abs(boss.vx);
-    } else if (boss.x > WORLD_WIDTH - boss.width / 2 - 16) {
-      boss.x = WORLD_WIDTH - boss.width / 2 - 16;
-      boss.vx = -Math.abs(boss.vx);
+    const speedMult = boss.phase === 2 ? 1.32 : 1;
+    const alivePlayers = world.players.filter((p) => p.alive);
+    const targetPlayer =
+      alivePlayers.length > 0
+        ? alivePlayers.reduce((best, cur) =>
+            Math.abs(cur.x - boss.x) < Math.abs(best.x - boss.x) ? cur : best,
+          )
+        : null;
+
+    if (boss.actionState === 'PATROL') {
+      boss.x += boss.vx * speedMult * dt;
+      if (boss.x < boss.width / 2 + 16) {
+        boss.x = boss.width / 2 + 16;
+        boss.vx = Math.abs(boss.vx);
+      } else if (boss.x > WORLD_WIDTH - boss.width / 2 - 16) {
+        boss.x = WORLD_WIDTH - boss.width / 2 - 16;
+        boss.vx = -Math.abs(boss.vx);
+      }
+
+      boss.swoopTimer -= dt;
+      if (boss.swoopTimer <= 0 && targetPlayer && targetPlayer.y > boss.y + 80) {
+        boss.actionState = 'TELEGRAPH';
+        boss.stateTimer = 0.72;
+        world.events.push('BOSS_ALERT');
+      }
+    } else if (boss.actionState === 'TELEGRAPH') {
+      if (targetPlayer) {
+        const dx = targetPlayer.x - boss.x;
+        boss.x += clamp(dx, -220 * dt, 220 * dt);
+      }
+      boss.stateTimer -= dt;
+      if (boss.stateTimer <= 0) {
+        boss.actionState = 'SWOOPING';
+      }
+    } else if (boss.actionState === 'SWOOPING') {
+      const diveSpeed = (boss.kind === 'BEE' ? 540 : boss.kind === 'TARANTULA' ? 500 : 450) * speedMult;
+      boss.y += diveSpeed * dt;
+      if (boss.y >= WORLD_HEIGHT - 96) {
+        boss.y = WORLD_HEIGHT - 96;
+        boss.actionState = 'RETURNING';
+      }
+    } else if (boss.actionState === 'RETURNING') {
+      boss.y -= 340 * dt;
+      if (boss.y <= boss.baseY) {
+        boss.y = boss.baseY;
+        boss.actionState = 'PATROL';
+        boss.swoopTimer = boss.phase === 2 ? 3.8 : 5.2;
+      }
     }
 
+    // Distinct Boss Projectile Attacks
     boss.attackTimer -= dt;
-    if (boss.attackTimer <= 0) {
-      boss.attackTimer = boss.phase === 2 ? 1.15 : 1.65;
-      const spread = boss.phase === 2 ? [-130, 0, 130] : [-70, 70];
-      for (const vx of spread) {
-        world.bossProjectiles.push({
-          id: nextId('bp'),
-          x: boss.x,
-          y: boss.y + boss.height / 2,
-          vx,
-          vy: boss.phase === 2 ? 275 : 230,
-          radius: 8,
-        });
+    if (boss.attackTimer <= 0 && boss.actionState === 'PATROL') {
+      if (boss.kind === 'BEE') {
+        boss.attackTimer = boss.phase === 2 ? 1.05 : 1.45;
+        const aimDx = targetPlayer ? targetPlayer.x - boss.x : 0;
+        const aimDy = targetPlayer ? Math.max(120, targetPlayer.y - boss.y) : 400;
+        const baseAngle = Math.atan2(aimDy, aimDx);
+        const offsets = boss.phase === 2 ? [-0.22, 0, 0.22] : [-0.12, 0.12];
+        const spd = boss.phase === 2 ? 330 : 285;
+        for (const off of offsets) {
+          const ang = baseAngle + off;
+          world.bossProjectiles.push({
+            id: nextId('bp'),
+            kind: 'STINGER',
+            x: boss.x,
+            y: boss.y + boss.height / 2,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            radius: 7,
+            trappedTimer: 0,
+            hp: 1,
+          });
+        }
+      } else if (boss.kind === 'BEETLE') {
+        boss.attackTimer = boss.phase === 2 ? 1.25 : 1.7;
+        const spread = boss.phase === 2 ? [-160, -80, 0, 80, 160] : [-105, 0, 105];
+        for (const vx of spread) {
+          world.bossProjectiles.push({
+            id: nextId('bp'),
+            kind: 'SHELL',
+            x: boss.x,
+            y: boss.y + boss.height / 2,
+            vx,
+            vy: boss.phase === 2 ? 265 : 225,
+            radius: 9,
+            trappedTimer: 0,
+            hp: 1,
+          });
+        }
+      } else {
+        // TARANTULA: throws sticky webs that open into catch traps!
+        boss.attackTimer = boss.phase === 2 ? 1.45 : 1.95;
+        const webCount = boss.phase === 2 ? 2 : 1;
+        for (let w = 0; w < webCount; w++) {
+          const tx = targetPlayer
+            ? clamp(targetPlayer.x + (w === 0 ? 0 : (Math.random() < 0.5 ? -110 : 110)), 50, WORLD_WIDTH - 50)
+            : 100 + Math.random() * (WORLD_WIDTH - 200);
+          const dx = tx - boss.x;
+          const travelTime = 1.1;
+          world.bossProjectiles.push({
+            id: nextId('bp'),
+            kind: 'WEB',
+            x: boss.x,
+            y: boss.y + boss.height / 2,
+            vx: dx / travelTime,
+            vy: 260,
+            radius: 13,
+            trappedTimer: 3.6 + Math.random() * 1.0,
+            hp: 3,
+          });
+        }
       }
     }
 
@@ -940,16 +1474,36 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
 
   const nextBossProj: typeof world.bossProjectiles = [];
   for (const bp of world.bossProjectiles) {
-    bp.x += bp.vx * dt;
-    bp.y += bp.vy * dt;
-    if (bp.y > WORLD_HEIGHT + 20 || bp.x < -20 || bp.x > WORLD_WIDTH + 20) continue;
+    if (bp.kind === 'WEB') {
+      if (bp.vy > 0) {
+        bp.x += bp.vx * dt;
+        bp.y += bp.vy * dt;
+        // Stop and spread into a sticky web trap in the lower playfield
+        if (bp.y >= 540 && (bp.y >= 740 || Math.random() < dt * 2.2)) {
+          bp.vx = 0;
+          bp.vy = 0;
+          bp.radius = 27;
+        }
+      } else {
+        bp.trappedTimer -= dt;
+        if (bp.trappedTimer <= 0) continue;
+      }
+    } else {
+      bp.x += bp.vx * dt;
+      bp.y += bp.vy * dt;
+    }
+
+    if (bp.y > WORLD_HEIGHT + 24 || bp.x < -24 || bp.x > WORLD_WIDTH + 24) continue;
 
     let hit = false;
     for (const p of world.players) {
       if (!p.alive) continue;
       const dx = bp.x - p.x;
       const dy = bp.y - p.y;
-      if (dx * dx + dy * dy <= (bp.radius + 14) * (bp.radius + 14)) {
+      if (dx * dx + dy * dy <= (bp.radius + 12) * (bp.radius + 12)) {
+        if (bp.kind === 'WEB') {
+          addFloatingText(world, p.x, p.y - 26, 'CAUGHT IN WEB!', '#F0ABFC');
+        }
         damagePlayer(world, p);
         hit = true;
         break;
@@ -991,6 +1545,53 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
   }
   world.powerUps = nextPowerUps;
 
+  // 6b. Optional Floating Math Bonus Capsules (fly into one to grab a bonus equation!)
+  world.mathDropTimer -= dt;
+  if (world.mathDropTimer <= 0 && world.mathDrops.length === 0) {
+    world.mathDropTimer = 14 + Math.random() * 6;
+    const rewards: PowerUpKind[] = ['TRIPLE', 'RAPID', 'SHIELD', 'HEART'];
+    const reward = rewards[Math.floor(Math.random() * rewards.length)];
+    world.mathDrops.push({
+      id: nextId('md'),
+      x: 90 + Math.random() * (WORLD_WIDTH - 180),
+      y: -26,
+      vy: 64,
+      reward,
+      prompt: generateMathPrompt(world.math.tier),
+    });
+  }
+
+  const nextMathDrops: typeof world.mathDrops = [];
+  for (const drop of world.mathDrops) {
+    drop.y += drop.vy * dt;
+    if (drop.y > WORLD_HEIGHT + 36) continue;
+
+    let grabbed = false;
+    for (const p of world.players) {
+      if (!p.alive) continue;
+      const dx = drop.x - p.x;
+      const dy = drop.y - p.y;
+      if (dx * dx + dy * dy <= 44 * 44) {
+        grabbed = true;
+        world.math = {
+          ...world.math,
+          currentPrompt: drop.prompt,
+          requiredCount: 1,
+          solvedInChallenge: 0,
+          lastFeedback: 'NONE',
+          wrongAttemptsOnPrompt: 0,
+          rewardPending: drop.reward,
+          isBossRescue: false,
+        };
+        world.phase = 'WAVE_VAULT';
+        world.events.push('POWERUP');
+        break;
+      }
+    }
+    if (!grabbed) nextMathDrops.push(drop);
+  }
+  world.mathDrops = nextMathDrops;
+
   // 7. Particles & Floating Text
   world.particles = world.particles
     .map((pt) => ({
@@ -1009,17 +1610,36 @@ export function stepWorld(world: WorldSnapshot, rawDt: number): WorldSnapshot {
     }))
     .filter((ft) => ft.life > 0);
 
-  // 8. Check Wave Clear -> Between-Wave Math Power-Up Vault
-  if (world.phase === 'PLAYING' && world.centipedes.length === 0 && !world.boss) {
+  // 8. Update Remaining Creature Count & Check Stage Clear -> Outro -> Gate
+  if (world.stats.isBossStage) {
+    world.stats.creaturesRemaining = world.boss ? Math.max(0, world.boss.hp) : 0;
+  } else {
+    const segLeft = world.centipedes.reduce((s, c) => s + c.segments.length, 0);
+    const queuedLeft = world.queuedChains.reduce((s, len) => s + len, 0);
+    world.stats.creaturesRemaining = segLeft + queuedLeft;
+  }
+
+  const stageCleared = world.stats.isBossStage
+    ? !world.boss
+    : world.centipedes.length === 0 && world.queuedChains.length === 0 && !world.boss;
+
+  if (world.phase === 'PLAYING' && stageCleared) {
     world.events.push('WAVE_CLEAR');
-    const rewards: PowerUpKind[] = ['TRIPLE', 'RAPID', 'SHIELD', 'HEART'];
-    const reward = rewards[world.stats.wave % rewards.length];
-    world.math = startMathChallenge(world.math, {
-      requiredCount: 1,
-      rewardPending: reward,
-      isBossRescue: false,
-    });
-    world.phase = 'WAVE_VAULT';
+    world.phase = 'LEVEL_TRANSITION';
+    const nextLabel = world.stats.isBossStage
+      ? `Level ${world.stats.wave + 1}`
+      : world.stats.wave % 3 === 0
+      ? `Boss ${Math.floor(world.stats.wave / 3)}`
+      : `Level ${world.stats.wave + 1}`;
+    world.transition = {
+      kind: 'OUTRO',
+      timer: 1.35,
+      duration: 1.35,
+      title: world.stats.isBossStage
+        ? `BOSS ${world.stats.bossStageNumber} DEFEATED!`
+        : `LEVEL ${world.stats.wave} COMPLETE!`,
+      subtitle: `Opening Warp Gate to ${nextLabel}...`,
+    };
   }
 
   return world;

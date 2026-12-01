@@ -3,6 +3,7 @@ import http from 'http';
 import path from 'path';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  acknowledgeMathExplanation,
   applyPlayerInput,
   createNewWorld,
   skipMathChallenge,
@@ -202,6 +203,9 @@ async function startServer() {
       } else if (msg.type === 'math:skip') {
         skipMathChallenge(currentRoom.world);
         broadcastWorld(currentRoom);
+      } else if (msg.type === 'math:acknowledge') {
+        acknowledgeMathExplanation(currentRoom.world);
+        broadcastWorld(currentRoom);
       } else if (msg.type === 'game:pause') {
         if (msg.paused && currentRoom.world.phase === 'PLAYING') {
           currentRoom.world.phase = 'PAUSED';
@@ -230,7 +234,7 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const viteReady = import('vite').then(({ createServer: createViteServer }) =>
       createViteServer({
-        server: { middlewareMode: true },
+        server: { middlewareMode: true, hmr: false, watch: null },
         appType: 'spa',
       }),
     );
@@ -260,6 +264,7 @@ async function startServer() {
       stopRoomLoop(room);
     }
     wss.close();
+    server.closeAllConnections?.();
     server.close(() => process.exit(0));
   };
   process.on('SIGTERM', shutdown);

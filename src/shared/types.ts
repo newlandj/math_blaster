@@ -4,6 +4,8 @@ export type GamePhase =
   | 'TITLE_MENU'
   | 'LOBBY'
   | 'PLAYING'
+  | 'LEVEL_TRANSITION'
+  | 'LEVEL_GATE'
   | 'MATH_RESCUE'
   | 'WAVE_VAULT'
   | 'PAUSED'
@@ -26,6 +28,8 @@ export interface PlayerState {
   fireCooldown: number;
   lives: number;
   maxLives: number;
+  hp: number;
+  maxHp: number;
   shieldTimer: number;
   invulnTimer: number;
   weaponType: WeaponType;
@@ -93,25 +97,48 @@ export interface PowerUp {
   radius: number;
 }
 
+export interface MathBonusDrop {
+  id: string;
+  x: number;
+  y: number;
+  vy: number;
+  reward: PowerUpKind;
+  prompt: MathPrompt;
+}
+
+export type BossKind = 'BEE' | 'BEETLE' | 'TARANTULA';
+
+export type BossActionState = 'PATROL' | 'TELEGRAPH' | 'SWOOPING' | 'RETURNING';
+
+export type BossProjectileKind = 'STINGER' | 'SHELL' | 'WEB';
+
 export interface BossProjectile {
   id: string;
+  kind: BossProjectileKind;
   x: number;
   y: number;
   vx: number;
   vy: number;
   radius: number;
+  trappedTimer: number;
+  hp: number;
 }
 
 export interface BossState {
+  kind: BossKind;
   name: string;
   x: number;
   y: number;
+  baseY: number;
   vx: number;
   width: number;
   height: number;
   hp: number;
   maxHp: number;
   phase: 1 | 2;
+  actionState: BossActionState;
+  stateTimer: number;
+  swoopTimer: number;
   attackTimer: number;
   droneTimer: number;
   hitFlash: number;
@@ -146,6 +173,7 @@ export interface MathPrompt {
   choices: number[];
   tier: 1 | 2 | 3 | 4;
   hintText: string;
+  explanationText: string;
   hintGroups?: { count: number; groups: number; op: '+' | '-' | '×' | '÷' };
 }
 
@@ -161,13 +189,26 @@ export interface AdaptiveMathState {
   solvedInChallenge: number;
   lastFeedback: 'NONE' | 'CORRECT' | 'WRONG';
   wrongAttemptsOnPrompt: number;
+  showExplanation: boolean;
   rewardPending: PowerUpKind | 'REVIVE' | 'BOSS_RETRY';
   isBossRescue: boolean;
+}
+
+export interface LevelTransitionState {
+  kind: 'NONE' | 'OUTRO' | 'INTRO';
+  timer: number;
+  duration: number;
+  title: string;
+  subtitle: string | null;
 }
 
 export interface GameStats {
   totalScore: number;
   wave: number;
+  isBossStage: boolean;
+  bossStageNumber: number;
+  creaturesRemaining: number;
+  creaturesTotal: number;
   centipedesDefeated: number;
   bossesDefeated: number;
 }
@@ -177,10 +218,13 @@ export interface WorldSnapshot {
   phase: GamePhase;
   players: PlayerState[];
   centipedes: CentipedeChain[];
+  queuedChains: number[];
   crystals: Crystal[];
   bullets: Bullet[];
   hazards: Hazard[];
   powerUps: PowerUp[];
+  mathDrops: MathBonusDrop[];
+  mathDropTimer: number;
   boss: BossState | null;
   bossProjectiles: BossProjectile[];
   particles: Particle[];
@@ -188,7 +232,9 @@ export interface WorldSnapshot {
   math: AdaptiveMathState;
   stats: GameStats;
   bannerText: string | null;
+  bannerSubtext: string | null;
   bannerTimer: number;
+  transition: LevelTransitionState;
   events: GameSoundEvent[];
   tick: number;
 }
@@ -225,6 +271,7 @@ export type ClientWsMessage =
   | { type: 'player:input'; input: PlayerInputPayload }
   | { type: 'math:answer'; choice: number }
   | { type: 'math:skip' }
+  | { type: 'math:acknowledge' }
   | { type: 'game:pause'; paused: boolean }
   | { type: 'game:restart' };
 

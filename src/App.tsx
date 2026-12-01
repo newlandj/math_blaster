@@ -17,6 +17,7 @@ import { MathModal } from './components/MathModal';
 import { OnlineLobby } from './components/OnlineLobby';
 import { arcadeAudio } from './game/audio';
 import {
+  acknowledgeMathExplanation,
   applyPlayerInput,
   createNewWorld,
   skipMathChallenge,
@@ -239,7 +240,13 @@ export default function App() {
       }
 
       hudSyncAccum += dt;
-      if (prevPhase !== w.phase || hudSyncAccum >= 0.1) {
+      if (
+        prevPhase !== w.phase ||
+        w.events.includes('PLAYER_HIT') ||
+        w.events.includes('POWERUP') ||
+        (w.phase === 'LEVEL_TRANSITION' && hudSyncAccum >= 0.02) ||
+        hudSyncAccum >= 0.1
+      ) {
         hudSyncAccum = 0;
         setHudState({ ...w });
       }
@@ -303,6 +310,17 @@ export default function App() {
       sendWs({ type: 'math:skip' });
     } else {
       skipMathChallenge(w);
+      setHudState({ ...w });
+    }
+  };
+
+  const handleMathAcknowledge = () => {
+    const w = worldRef.current;
+    if (!w) return;
+    if (w.mode === 'ONLINE_2P') {
+      sendWs({ type: 'math:acknowledge' });
+    } else {
+      acknowledgeMathExplanation(w);
       setHudState({ ...w });
     }
   };
@@ -460,39 +478,85 @@ export default function App() {
           <header className="h-[52px] shrink-0 px-3 sm:px-6 bg-[#0B1124] border-b border-white/10 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 sm:gap-5 min-w-0 font-mono tabular-nums text-xs sm:text-sm">
               <div className="whitespace-nowrap">
-                <span className="text-slate-400 mr-1.5">SCORE</span>
+                <span className="text-slate-400 mr-1">SCORE</span>
                 <span className="font-bold text-white">
                   {hudState.stats.totalScore.toLocaleString()}
                 </span>
               </div>
-              <span className="text-slate-600 hidden sm:inline">·</span>
-              <div className="whitespace-nowrap hidden sm:block">
-                <span className="text-slate-400 mr-1.5">WAVE</span>
-                <span className="font-bold text-cyan-300">{hudState.stats.wave}</span>
+              <span className="text-slate-600">·</span>
+              <div className="whitespace-nowrap">
+                <span className="text-slate-400 mr-1">
+                  {hudState.stats.isBossStage ? 'BOSS' : 'LVL'}
+                </span>
+                <span
+                  className={
+                    hudState.stats.isBossStage
+                      ? 'font-bold text-amber-300'
+                      : 'font-bold text-cyan-300'
+                  }
+                >
+                  {hudState.stats.isBossStage
+                    ? hudState.stats.bossStageNumber
+                    : hudState.stats.wave}
+                </span>
+              </div>
+              <span className="text-slate-600">·</span>
+              <div className="whitespace-nowrap">
+                <span className="text-slate-400 mr-1">
+                  {hudState.stats.isBossStage ? 'HP' : 'FOES'}
+                </span>
+                <span className="font-bold text-emerald-300">
+                  {hudState.stats.creaturesRemaining}
+                </span>
+                <span className="text-slate-500">/{hudState.stats.creaturesTotal}</span>
               </div>
               <span className="text-slate-600 hidden md:inline">·</span>
               <div className="whitespace-nowrap hidden md:block text-slate-300">
-                Math Lv.{hudState.math.tier}
+                Math Tier {hudState.math.tier}
               </div>
             </div>
 
-            {/* Player Lives Readout (Icon + Number, never hue-only) */}
+            {/* Player Lives & Current Life Health Meter */}
             <div className="flex items-center gap-3 sm:gap-4 font-mono tabular-nums text-xs sm:text-sm">
-              {hudState.players.map((p) => (
-                <div key={p.id} className="flex items-center gap-1.5 whitespace-nowrap">
-                  <Heart
-                    className={`h-4 w-4 ${
-                      p.id === 1 ? 'text-cyan-400 fill-cyan-400' : 'text-amber-400 fill-amber-400'
-                    }`}
-                  />
-                  <span className="font-bold text-white">
-                    {hudState.players.length > 1 ? `P${p.id}: ${p.lives}` : p.lives}
-                  </span>
-                  {p.shieldTimer > 0 && (
-                    <Shield className="h-3.5 w-3.5 text-emerald-400" />
-                  )}
-                </div>
-              ))}
+              {hudState.players.map((p) => {
+                const hpColor =
+                  p.hp >= 3
+                    ? 'bg-emerald-400'
+                    : p.hp === 2
+                    ? 'bg-amber-400'
+                    : 'bg-rose-400';
+                return (
+                  <div key={p.id} className="flex items-center gap-2 whitespace-nowrap">
+                    <div className="flex items-center gap-1">
+                      <Heart
+                        className={`h-4 w-4 ${
+                          p.id === 1 ? 'text-cyan-400 fill-cyan-400' : 'text-amber-400 fill-amber-400'
+                        }`}
+                      />
+                      <span className="font-bold text-white">
+                        {hudState.players.length > 1 ? `P${p.id}: ${p.lives}` : p.lives}
+                      </span>
+                    </div>
+                    <div
+                      className="flex items-center gap-0.5"
+                      aria-label={`Hull health ${p.hp} of ${p.maxHp}`}
+                      title={`Health: ${p.hp}/${p.maxHp}`}
+                    >
+                      {Array.from({ length: p.maxHp }).map((_, idx) => (
+                        <span
+                          key={idx}
+                          className={`h-2.5 w-2.5 rounded-[2px] ${
+                            idx < p.hp ? hpColor : 'bg-white/15'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    {p.shieldTimer > 0 && (
+                      <Shield className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {/* Controls */}
@@ -525,12 +589,65 @@ export default function App() {
             />
           </main>
 
-          {/* Math Shield Rescue & Wave Vault Overlay */}
+          {/* Dramatic Level Fade-Out / Fade-In Curtain */}
+          {hudState.phase === 'LEVEL_TRANSITION' && hudState.transition.kind !== 'NONE' && (() => {
+            const duration = Math.max(0.01, hudState.transition.duration);
+            const progress = Math.max(0, Math.min(1, 1 - hudState.transition.timer / duration));
+            const isOutro = hudState.transition.kind === 'OUTRO';
+            const curtainOpacity = isOutro
+              ? Math.min(0.94, (progress / 0.75) * 0.94)
+              : progress < 0.3
+              ? 0.94
+              : Math.max(0, 0.94 * (1 - (progress - 0.3) / 0.7));
+            const textOpacity = isOutro
+              ? Math.min(1, progress / 0.35)
+              : progress < 0.55
+              ? 1
+              : Math.max(0, 1 - (progress - 0.55) / 0.45);
+            return (
+              <div
+                className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-6"
+                style={{ backgroundColor: `rgba(5, 8, 20, ${curtainOpacity.toFixed(3)})` }}
+              >
+                <div
+                  className="text-center max-w-lg transition-transform duration-150"
+                  style={{
+                    opacity: textOpacity,
+                    transform: `scale(${isOutro ? 0.96 + progress * 0.04 : 1})`,
+                  }}
+                >
+                  <div className="font-mono text-xs sm:text-sm uppercase tracking-[0.22em] text-cyan-300 mb-2">
+                    {isOutro
+                      ? hudState.stats.isBossStage
+                        ? 'Boss Defeated'
+                        : 'Sector Cleared'
+                      : hudState.stats.isBossStage
+                      ? `Boss Battle ${hudState.stats.bossStageNumber}`
+                      : `Starting Level ${hudState.stats.wave}`}
+                  </div>
+                  <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-tight text-balance">
+                    {hudState.transition.title}
+                  </h2>
+                  {hudState.transition.subtitle && (
+                    <p className="mt-3 text-sm sm:text-base text-slate-200">
+                      {hudState.transition.subtitle}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Math Shield Rescue, Wave Vault & Between-Level Gate Overlay */}
           <MathModal
             phase={hudState.phase}
+            level={hudState.stats.wave}
+            isBossStage={hudState.stats.isBossStage}
+            bossStageNumber={hudState.stats.bossStageNumber}
             math={hudState.math}
             onChoose={handleMathChoice}
             onSkip={handleMathSkip}
+            onAcknowledge={handleMathAcknowledge}
           />
 
           {/* Pause Modal */}
@@ -541,7 +658,10 @@ export default function App() {
                   Mission Paused
                 </h2>
                 <p className="text-sm text-slate-300 mb-6">
-                  Wave {hudState.stats.wave} · Score {hudState.stats.totalScore.toLocaleString()}
+                  {hudState.stats.isBossStage
+                    ? `Boss ${hudState.stats.bossStageNumber}`
+                    : `Level ${hudState.stats.wave}`}{' '}
+                  · Score {hudState.stats.totalScore.toLocaleString()}
                 </p>
                 <div className="space-y-3">
                   <button
@@ -556,7 +676,7 @@ export default function App() {
                     onClick={handleRestart}
                     className="w-full min-h-[48px] rounded-xl bg-[#18223F] hover:bg-white/10 border border-white/10 text-white font-semibold text-base transition-colors cursor-pointer"
                   >
-                    Restart Wave 1
+                    Restart Level 1
                   </button>
                   <button
                     type="button"
@@ -589,7 +709,7 @@ export default function App() {
                     </div>
                   </div>
                   <div className="rounded-xl bg-[#070B19] border border-white/10 p-3.5">
-                    <div className="text-xs text-slate-400">Wave Reached</div>
+                    <div className="text-xs text-slate-400">Level Reached</div>
                     <div className="font-mono text-2xl font-bold text-white tabular-nums mt-0.5">
                       {hudState.stats.wave}
                     </div>

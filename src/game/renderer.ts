@@ -159,6 +159,38 @@ export function renderWorld(
     ctx.restore();
   }
 
+  // 5b. Floating Math Bonus Capsules (optional fly-into bonuses)
+  for (const drop of world.mathDrops) {
+    ctx.save();
+    ctx.translate(drop.x, drop.y);
+    const pulse = 1 + 0.04 * Math.sin(timeSec * 6);
+    ctx.scale(pulse, pulse);
+
+    const iconMap = {
+      TRIPLE: '3X',
+      RAPID: '⚡',
+      SHIELD: '◈',
+      HEART: '♥',
+    };
+    const expr = drop.prompt.expression.replace(' = ?', '');
+    const label = `${iconMap[drop.reward]} ${expr}`;
+
+    ctx.fillStyle = 'rgba(17, 24, 46, 0.94)';
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(-58, -18, 116, 36, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '700 15px "Outfit", sans-serif';
+    ctx.fillStyle = '#FEF08A';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, 1);
+    ctx.restore();
+  }
+
   // 6. Centipede Chains
   for (const chain of world.centipedes) {
     // Draw from tail to head so heads render on top
@@ -191,12 +223,12 @@ export function renderWorld(
         ctx.strokeStyle = '#FBCFE8';
       } else if (seg.isHead) {
         ctx.fillStyle = '#059669';
-        ctx.strokeStyle = '#6EE7B7';
+        ctx.strokeStyle = seg.hp >= 2 ? '#FBBF24' : '#6EE7B7';
       } else {
         ctx.fillStyle = i % 2 === 0 ? '#0F766E' : '#115E59';
-        ctx.strokeStyle = '#2DD4BF';
+        ctx.strokeStyle = seg.hp >= 2 ? '#FBBF24' : '#2DD4BF';
       }
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = seg.hp >= 2 ? 3.2 : 2.2;
       ctx.fill();
       ctx.stroke();
 
@@ -284,64 +316,242 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // 8. Mothership Boss
+  // 8. Distinct Bosses (Cyber Bee, Titan Beetle, Nebula Tarantula)
   if (world.boss) {
     const boss = world.boss;
+
+    // Danger lane telegraph when boss is about to lunge/eat downward
+    if (boss.actionState === 'TELEGRAPH' || boss.actionState === 'SWOOPING') {
+      ctx.save();
+      const warnAlpha = boss.actionState === 'TELEGRAPH' ? 0.16 + 0.1 * Math.sin(timeSec * 28) : 0.12;
+      ctx.fillStyle = `rgba(251, 146, 60, ${warnAlpha.toFixed(2)})`;
+      ctx.fillRect(boss.x - boss.width * 0.36, boss.y, boss.width * 0.72, WORLD_HEIGHT - boss.y);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
+      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(boss.x - boss.width * 0.36, boss.y, boss.width * 0.72, WORLD_HEIGHT - boss.y);
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(boss.x, boss.y);
 
-    // Boss HP Bar
+    // Boss HP Bar + Name
     const barW = 210;
     const barH = 9;
     const hpRatio = Math.max(0, boss.hp / boss.maxHp);
+    ctx.font = '700 12px "Outfit", sans-serif';
+    ctx.fillStyle = '#F8FAFC';
+    ctx.textAlign = 'center';
+    ctx.fillText(boss.name.toUpperCase(), 0, -boss.height / 2 - 28);
+
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.fillRect(-barW / 2, -boss.height / 2 - 22, barW, barH);
+    ctx.fillRect(-barW / 2, -boss.height / 2 - 20, barW, barH);
     ctx.fillStyle = boss.phase === 2 ? '#FB923C' : '#F43F5E';
-    ctx.fillRect(-barW / 2 + 1, -boss.height / 2 - 21, (barW - 2) * hpRatio, barH - 2);
+    ctx.fillRect(-barW / 2 + 1, -boss.height / 2 - 19, (barW - 2) * hpRatio, barH - 2);
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(-barW / 2, -boss.height / 2 - 22, barW, barH);
+    ctx.strokeRect(-barW / 2, -boss.height / 2 - 20, barW, barH);
 
-    // Winged Mothership Hull
-    ctx.fillStyle = boss.hitFlash > 0 ? '#FEF08A' : boss.phase === 2 ? '#9A3412' : '#4C1D95';
-    ctx.strokeStyle = boss.phase === 2 ? '#FB923C' : '#C084FC';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, -boss.height / 2);
-    ctx.lineTo(boss.width / 2, -8);
-    ctx.lineTo(boss.width * 0.34, boss.height / 2);
-    ctx.lineTo(-boss.width * 0.34, boss.height / 2);
-    ctx.lineTo(-boss.width / 2, -8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    const flash = boss.hitFlash > 0;
 
-    // Pulsing Reactor Core
-    const corePulse = 14 + Math.sin(timeSec * 10) * 3;
-    ctx.fillStyle = boss.phase === 2 ? '#FDE047' : '#22D3EE';
-    ctx.beginPath();
-    ctx.arc(0, 4, corePulse, 0, Math.PI * 2);
-    ctx.fill();
+    if (boss.kind === 'BEE') {
+      // Translucent fluttering wings
+      const flap = Math.sin(timeSec * 36) * 8;
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
+      ctx.strokeStyle = '#7DD3FC';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(-48, -14 + flap * 0.4, 42, 18, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(48, -14 + flap * 0.4, 42, 18, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = '#0F172A';
-    ctx.beginPath();
-    ctx.arc(-28, -6, 6, 0, Math.PI * 2);
-    ctx.arc(28, -6, 6, 0, Math.PI * 2);
-    ctx.fill();
+      // Striped Hornet Body
+      ctx.fillStyle = flash ? '#FEF08A' : '#F59E0B';
+      ctx.strokeStyle = boss.phase === 2 ? '#F43F5E' : '#FDE047';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 56, 32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Dark hazard stripes
+      ctx.fillStyle = '#1E1B18';
+      ctx.fillRect(-34, -22, 12, 44);
+      ctx.fillRect(-6, -28, 12, 56);
+      ctx.fillRect(22, -22, 12, 44);
+
+      // Sharp Stinger
+      ctx.fillStyle = '#FB7185';
+      ctx.beginPath();
+      ctx.moveTo(-8, 28);
+      ctx.lineTo(0, 44);
+      ctx.lineTo(8, 28);
+      ctx.closePath();
+      ctx.fill();
+
+      // Angry Compound Eyes
+      ctx.fillStyle = boss.phase === 2 ? '#EF4444' : '#22D3EE';
+      ctx.beginPath();
+      ctx.arc(-20, 8, 8, 0, Math.PI * 2);
+      ctx.arc(20, 8, 8, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (boss.kind === 'BEETLE') {
+      // Legs
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
+      for (const side of [-1, 1]) {
+        for (const oy of [-16, 0, 16]) {
+          ctx.beginPath();
+          ctx.moveTo(side * 44, oy);
+          ctx.lineTo(side * 76, oy + 8);
+          ctx.stroke();
+        }
+      }
+
+      // Armored Beetle Shell
+      ctx.fillStyle = flash ? '#FEF08A' : boss.phase === 2 ? '#0F766E' : '#1D4ED8';
+      ctx.strokeStyle = boss.phase === 2 ? '#34D399' : '#60A5FA';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, -4, 58, 36, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Center shell seam
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -38);
+      ctx.lineTo(0, 30);
+      ctx.stroke();
+
+      // Twin Curved Rhino Pincers
+      ctx.strokeStyle = '#FBBF24';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-22, 24);
+      ctx.quadraticCurveTo(-30, 48, -10, 46);
+      ctx.moveTo(22, 24);
+      ctx.quadraticCurveTo(30, 48, 10, 46);
+      ctx.stroke();
+
+      // Glowing Eyes
+      ctx.fillStyle = '#FDE047';
+      ctx.beginPath();
+      ctx.arc(-18, 18, 6, 0, Math.PI * 2);
+      ctx.arc(18, 18, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // TARANTULA: 8 animated hairy legs
+      const wiggle = Math.sin(timeSec * 16) * 5;
+      ctx.strokeStyle = flash ? '#FEF08A' : '#C084FC';
+      ctx.lineWidth = 3.5;
+      for (const side of [-1, 1]) {
+        for (let l = 0; l < 4; l++) {
+          const baseY = -20 + l * 13;
+          const kneeX = side * 66;
+          const kneeY = baseY - 12 + (l % 2 === 0 ? wiggle : -wiggle);
+          const footX = side * 88;
+          const footY = baseY + 14 + (l % 2 === 0 ? -wiggle : wiggle);
+          ctx.beginPath();
+          ctx.moveTo(side * 34, baseY);
+          ctx.lineTo(kneeX, kneeY);
+          ctx.lineTo(footX, footY);
+          ctx.stroke();
+        }
+      }
+
+      // Tarantula Body
+      ctx.fillStyle = flash ? '#FEF08A' : boss.phase === 2 ? '#881337' : '#581C87';
+      ctx.strokeStyle = boss.phase === 2 ? '#FB7185' : '#E879F9';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, -6, 48, 34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing Spider Marking
+      ctx.fillStyle = '#F43F5E';
+      ctx.beginPath();
+      ctx.moveTo(0, -24);
+      ctx.lineTo(12, -8);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(-12, -8);
+      ctx.closePath();
+      ctx.fill();
+
+      // 6 Glowing Eyes + Fangs
+      ctx.fillStyle = '#FEF08A';
+      for (const ex of [-16, -7, 0, 7, 16]) {
+        ctx.beginPath();
+        ctx.arc(ex, 16, ex === 0 ? 4 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#F8FAFC';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-12, 26);
+      ctx.lineTo(-6, 38);
+      ctx.moveTo(12, 26);
+      ctx.lineTo(6, 38);
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 
-  // 9. Boss Projectiles
+  // 9. Distinct Boss Projectiles (Stinger, Acid Shell, Sticky Web)
   for (const bp of world.bossProjectiles) {
     ctx.save();
     ctx.translate(bp.x, bp.y);
-    ctx.fillStyle = '#FB923C';
-    ctx.strokeStyle = '#FEF08A';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, bp.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (bp.kind === 'STINGER') {
+      const ang = Math.atan2(bp.vy, bp.vx) - Math.PI / 2;
+      ctx.rotate(ang);
+      ctx.fillStyle = '#FDE047';
+      ctx.strokeStyle = '#F97316';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 12);
+      ctx.lineTo(5, -8);
+      ctx.lineTo(-5, -8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (bp.kind === 'SHELL') {
+      ctx.fillStyle = '#34D399';
+      ctx.strokeStyle = '#A7F3D0';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, bp.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Sticky Web (flies as silk ball, opens into radial web trap)
+      const r = bp.radius;
+      const fade = bp.vy === 0 && bp.trappedTimer < 1 ? Math.max(0.3, bp.trappedTimer) : 1;
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(243, 232, 255, 0.12)';
+      ctx.strokeStyle = '#E9D5FF';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Web spokes & inner ring
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -409,12 +619,26 @@ export function renderWorld(
       ctx.stroke();
     }
 
-    // Online co-op indicator ring for local player
+    // Per-life 3-hit hull health meter directly under ship
+    const pipW = 8;
+    const pipH = 4;
+    const pipGap = 3;
+    const totalW = p.maxHp * pipW + (p.maxHp - 1) * pipGap;
+    const startX = -totalW / 2;
+    const fillColor =
+      p.hp >= 3 ? '#34D399' : p.hp === 2 ? '#FBBF24' : '#FB7185';
+    for (let segIdx = 0; segIdx < p.maxHp; segIdx++) {
+      const px = startX + segIdx * (pipW + pipGap);
+      ctx.fillStyle = segIdx < p.hp ? fillColor : 'rgba(148, 163, 184, 0.28)';
+      ctx.fillRect(px, 22, pipW, pipH);
+    }
+
+    // Online co-op indicator label for local player
     if (localPlayerId && p.id === localPlayerId && world.mode === 'ONLINE_2P') {
       ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
       ctx.fillStyle = p.color;
       ctx.textAlign = 'center';
-      ctx.fillText('YOU', 0, 32);
+      ctx.fillText('YOU', 0, 38);
     }
 
     ctx.restore();
@@ -443,20 +667,20 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // 14. Wave Banner
+  // 14. Level Announcement Banner
   if (world.bannerText && world.bannerTimer > 0) {
     ctx.save();
     const alpha = Math.min(1, world.bannerTimer * 2);
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.5)';
     ctx.lineWidth = 1.5;
-    const bw = 460;
-    const bh = 46;
+    const bw = 520;
+    const bh = world.bannerSubtext ? 70 : 48;
     const bx = (WORLD_WIDTH - bw) / 2;
-    const by = WORLD_HEIGHT * 0.42;
+    const by = WORLD_HEIGHT * 0.4;
     ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 12);
+    ctx.roundRect(bx, by, bw, bh, 14);
     ctx.fill();
     ctx.stroke();
 
@@ -464,7 +688,17 @@ export function renderWorld(
     ctx.fillStyle = '#F8FAFC';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(world.bannerText, WORLD_WIDTH / 2, by + bh / 2);
+    ctx.fillText(
+      world.bannerText,
+      WORLD_WIDTH / 2,
+      world.bannerSubtext ? by + 24 : by + bh / 2,
+    );
+
+    if (world.bannerSubtext) {
+      ctx.font = '500 13px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = '#67E8F9';
+      ctx.fillText(world.bannerSubtext, WORLD_WIDTH / 2, by + 48);
+    }
     ctx.restore();
   }
 }

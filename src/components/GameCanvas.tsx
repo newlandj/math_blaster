@@ -219,8 +219,21 @@ export function GameCanvas({
     active.lastWorldY = wy;
 
     const t = targetsRef.current[active.playerId];
-    t.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, t.x + dx));
-    t.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, t.y + dy));
+    let nextX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, t.x + dx));
+    let nextY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, t.y + dy));
+    const world = worldRef.current;
+    const activePlayer = world?.players.find((p) => p.id === active.playerId);
+    if (activePlayer) {
+      const ldx = nextX - activePlayer.x;
+      const ldy = nextY - activePlayer.y;
+      const ldist = Math.hypot(ldx, ldy);
+      if (ldist > 72) {
+        nextX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, activePlayer.x + (ldx / ldist) * 72));
+        nextY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, activePlayer.y + (ldy / ldist) * 72));
+      }
+    }
+    t.x = nextX;
+    t.y = nextY;
     t.firing = true;
 
     onPlayerInput({
