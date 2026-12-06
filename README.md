@@ -1,18 +1,25 @@
-# Starpede Math Blaster
+# Centipede Apocalypse
 
-A kid-friendly **Space Blaster** arcade game inspired by *Centipede Chaos*, built for **iPad touch play** and desktop browsers. Blast winding Starpedes, shatter space-crystal asteroids, defeat Mothership Bosses, and solve adaptive math challenges to restore lives, recharge shields, and unlock blaster upgrades.
+A kid-friendly **Space Blaster** arcade game built for **iPad touch play** and desktop browsers. Blast Starpedes across **9 unique vertical and horizontal worlds**, weave around solid biome obstacles, flip 180° to shoot backwards, defeat giant Bosses, and solve adaptive math challenges to unlock upgrades and rescue missions.
+
+## Touch & Desktop Controls
+
+- **Steer (Move Without Shooting)**: Drag with **1 finger** anywhere in your zone to fly stealthily around obstacles without firing.
+- **Fire Blasters**: Add a **2nd finger** anywhere in your zone to shoot while your 1st finger steers; lift the 2nd finger to stop shooting.
+- **Flip 180° (Shoot Backwards)**: **Double-tap** anywhere in your zone (or tap the **⇄** HUD button) to spin your spacecraft around and blast enemies behind you.
+- **Desktop Keyboard**: Move with **Arrow Keys / WASD**, hold **Space** to shoot, and press **Shift** or **F** to flip (Player 2 in Same-iPad Co-op uses **IJKL**, **Enter**, and **/**).
 
 ## Game Modes
 
-- **Solo Mission**: Drag anywhere in the lower flight zone to steer your starfighter with automatic plasma fire.
-- **Same-iPad Co-op (2 Players)**: Two kids can play side-by-side on one iPad! Multi-touch splits control into Left Zone (Player 1, Cyan) and Right Zone (Player 2, Amber).
+- **Solo Mission**: Full-screen multi-touch flight across 9 unique alternating Vertical and Horizontal worlds plus Boss battles.
+- **Same-iPad Co-op (2 Players)**: Two kids play side-by-side on one iPad! Zones split **Left / Right** on Vertical levels and **Top / Bottom** on Horizontal levels.
 - **Online Co-op (Room Codes)**: Play together across two separate iPads using a 4-character room code (requires a live Node.js WebSocket server).
 
 ## Adaptive Math Mechanics
 
-- **Math Shield Rescue & Boss Second Chance**: Losing all lives pauses the action for a calm, high-contrast math challenge with 4 big tap-friendly answer choices (so the iPad keyboard never pops up). Solving correctly restores lives and grants temporary energy shields—even mid-boss fight.
-- **Between-Wave Super Vault**: Clearing a wave opens a quick bonus equation to unlock **Triple Blaster**, **Rapid Fire**, **Energy Shield**, or **+1 Life**.
-- **Adaptive Tiers 1–4**: Starts with simple addition/subtraction and scales up automatically through multiplication and division as kids build streaks, offering gentle visual hints when needed.
+- **Between-Level Prize Gate**: Clearing a level opens a math gate—solve on the 1st try for a blaster/shield prize, solve on the 2nd try to advance, or read a step-by-step explanation if you miss twice.
+- **Math Shield Rescue & Boss Second Chance**: Losing all lives pauses the action for a rescue challenge that restores lives and energy shields.
+- **Floating Math Bonus Capsules**: Glowing bonus equations drift across the screen during battle—fly into one whenever you want an optional power-up challenge.
 
 ## Hosting on GitHub Pages (Solo & Same-iPad 2P)
 

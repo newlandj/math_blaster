@@ -256,7 +256,7 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Starpede Math Blaster running on http://0.0.0.0:${PORT}`);
+    console.log(`Centipede Apocalypse running on http://0.0.0.0:${PORT}`);
   });
 
   const shutdown = () => {

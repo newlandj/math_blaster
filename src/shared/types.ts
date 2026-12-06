@@ -17,6 +17,19 @@ export type PowerUpKind = 'TRIPLE' | 'RAPID' | 'SHIELD' | 'HEART';
 
 export type HazardKind = 'SPIDER' | 'FLEA' | 'SCORPION';
 
+export type StageOrientation = 'VERTICAL' | 'HORIZONTAL';
+
+export type BiomeId =
+  | 'ORBIT'
+  | 'SOLAR'
+  | 'NEBULA'
+  | 'CRYO'
+  | 'CYBER'
+  | 'JUNGLE'
+  | 'QUANTUM'
+  | 'DESERT'
+  | 'MAGMA';
+
 export interface PlayerState {
   id: 1 | 2;
   name: string;
@@ -25,6 +38,8 @@ export interface PlayerState {
   targetX: number;
   targetY: number;
   firing: boolean;
+  facingFlip: boolean;
+  flipAnim: number;
   fireCooldown: number;
   lives: number;
   maxLives: number;
@@ -88,22 +103,24 @@ export interface Hazard {
   timer: number;
 }
 
+export interface MathBonusDrop {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  reward: PowerUpKind;
+  prompt: MathPrompt;
+}
+
 export interface PowerUp {
   id: string;
   kind: PowerUpKind;
   x: number;
   y: number;
+  vx: number;
   vy: number;
   radius: number;
-}
-
-export interface MathBonusDrop {
-  id: string;
-  x: number;
-  y: number;
-  vy: number;
-  reward: PowerUpKind;
-  prompt: MathPrompt;
 }
 
 export type BossKind = 'BEE' | 'BEETLE' | 'TARANTULA';
@@ -216,6 +233,8 @@ export interface GameStats {
 export interface WorldSnapshot {
   mode: GameMode;
   phase: GamePhase;
+  orientation: StageOrientation;
+  biome: BiomeId;
   players: PlayerState[];
   centipedes: CentipedeChain[];
   queuedChains: number[];
@@ -255,6 +274,7 @@ export interface PlayerInputPayload {
   targetX: number;
   targetY: number;
   firing: boolean;
+  flipToggle?: boolean;
 }
 
 export interface RoomMemberInfo {

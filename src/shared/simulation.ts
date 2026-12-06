@@ -5,6 +5,7 @@ import {
   startMathChallenge,
 } from './mathEngine';
 import type {
+  BiomeId,
   BossKind,
   BossState,
   Bullet,
@@ -17,6 +18,7 @@ import type {
   PlayerState,
   PowerUp,
   PowerUpKind,
+  StageOrientation,
   WorldSnapshot,
 } from './types';
 
@@ -65,6 +67,8 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
         targetX: WORLD_WIDTH / 2,
         targetY: WORLD_HEIGHT - 60,
         firing: false,
+        facingFlip: false,
+        flipAnim: 0,
         fireCooldown: 0,
         lives: 3,
         maxLives: 5,
@@ -90,6 +94,8 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
       targetX: WORLD_WIDTH * 0.3,
       targetY: WORLD_HEIGHT - 60,
       firing: false,
+      facingFlip: false,
+      flipAnim: 0,
       fireCooldown: 0,
       lives: 3,
       maxLives: 5,
@@ -111,6 +117,8 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
       targetX: WORLD_WIDTH * 0.7,
       targetY: WORLD_HEIGHT - 60,
       firing: false,
+      facingFlip: false,
+      flipAnim: 0,
       fireCooldown: 0,
       lives: 3,
       maxLives: 5,
@@ -127,10 +135,41 @@ function createPlayers(mode: GameMode, names?: [string?, string?]): PlayerState[
   ];
 }
 
+function positionPlayersForOrientation(
+  players: PlayerState[],
+  orientation: StageOrientation,
+) {
+  for (const p of players) {
+    if (orientation === 'HORIZONTAL') {
+      p.x = 72;
+      p.y =
+        players.length === 1
+          ? WORLD_HEIGHT * 0.5
+          : p.id === 1
+          ? WORLD_HEIGHT * 0.32
+          : WORLD_HEIGHT * 0.68;
+    } else {
+      p.x =
+        players.length === 1
+          ? WORLD_WIDTH / 2
+          : p.id === 1
+          ? WORLD_WIDTH * 0.3
+          : WORLD_WIDTH * 0.7;
+      p.y = WORLD_HEIGHT - 60;
+    }
+    p.targetX = p.x;
+    p.targetY = p.y;
+    p.firing = false;
+    p.facingFlip = false;
+    p.flipAnim = 0;
+  }
+}
+
 function generateCrystalField(
-  existing?: Crystal[],
-  targetCount = 14,
-  players?: PlayerState[],
+  existing: Crystal[] | undefined,
+  targetCount: number,
+  players: PlayerState[] | undefined,
+  orientation: StageOrientation,
 ): Crystal[] {
   const map = new Map<string, Crystal>();
   if (existing) {
@@ -146,14 +185,20 @@ function generateCrystalField(
     }
   }
   let attempts = 0;
-  while (map.size < targetCount && attempts < 300) {
+  while (map.size < targetCount && attempts < 360) {
     attempts++;
-    const col = Math.floor(Math.random() * GRID_COLS);
-    const row = 2 + Math.floor(Math.random() * 19); // rows 2..20
+    const col =
+      orientation === 'HORIZONTAL'
+        ? 3 + Math.floor(Math.random() * (GRID_COLS - 6))
+        : Math.floor(Math.random() * GRID_COLS);
+    const row =
+      orientation === 'HORIZONTAL'
+        ? Math.floor(Math.random() * GRID_ROWS)
+        : 2 + Math.floor(Math.random() * 19);
     const cx = col * CELL_SIZE + CELL_SIZE / 2;
     const cy = row * CELL_SIZE + CELL_SIZE / 2;
     const overlapsPlayer = players?.some(
-      (p) => p.alive && Math.abs(p.x - cx) < 34 && Math.abs(p.y - cy) < 34,
+      (p) => p.alive && Math.abs(p.x - cx) < 38 && Math.abs(p.y - cy) < 38,
     );
     if (overlapsPlayer) continue;
     const key = cellKey(col, row);
@@ -174,37 +219,69 @@ function generateCrystalField(
 function spawnCentipedeChain(
   length: number,
   speed: number,
-  startRow = 1,
-  dx: 1 | -1 = 1,
+  startLane = 1,
+  sweepDir: 1 | -1 = 1,
   armoredHead = false,
   armoredBody = false,
+  orientation: StageOrientation = 'VERTICAL',
 ): CentipedeChain {
   const segments: CentipedeSegment[] = [];
-  const headX =
-    dx === 1
-      ? clamp(24 + (length - 1) * SEGMENT_SPACING, 24, WORLD_WIDTH - 24)
-      : clamp(WORLD_WIDTH - 24 - (length - 1) * SEGMENT_SPACING, 24, WORLD_WIDTH - 24);
-  for (let i = 0; i < length; i++) {
-    const x = clamp(headX - dx * i * SEGMENT_SPACING, 16, WORLD_WIDTH - 16);
-    const y = startRow * CELL_SIZE + CELL_SIZE / 2;
-    const hp =
-      i === 0 && armoredHead
-        ? 2
-        : i > 0 && armoredBody && i % 2 === 0
-        ? 2
-        : 1;
-    segments.push({
-      id: nextId('seg'),
-      x,
-      y,
-      dx,
-      dy: 1,
-      isHead: i === 0,
-      diving: false,
-      targetRowY: null,
-      hp,
-    });
+
+  if (orientation === 'HORIZONTAL') {
+    const startCol = clamp(GRID_COLS - 1 - startLane, 4, GRID_COLS - 2);
+    const x = startCol * CELL_SIZE + CELL_SIZE / 2;
+    const headY =
+      sweepDir === 1
+        ? clamp(24 + (length - 1) * SEGMENT_SPACING, 24, WORLD_HEIGHT - 24)
+        : clamp(WORLD_HEIGHT - 24 - (length - 1) * SEGMENT_SPACING, 24, WORLD_HEIGHT - 24);
+    for (let i = 0; i < length; i++) {
+      const y = clamp(headY - sweepDir * i * SEGMENT_SPACING, 16, WORLD_HEIGHT - 16);
+      const hp =
+        i === 0 && armoredHead
+          ? 2
+          : i > 0 && armoredBody && i % 2 === 0
+          ? 2
+          : 1;
+      segments.push({
+        id: nextId('seg'),
+        x,
+        y,
+        dx: -1,
+        dy: sweepDir,
+        isHead: i === 0,
+        diving: false,
+        targetRowY: null,
+        hp,
+      });
+    }
+  } else {
+    const headX =
+      sweepDir === 1
+        ? clamp(24 + (length - 1) * SEGMENT_SPACING, 24, WORLD_WIDTH - 24)
+        : clamp(WORLD_WIDTH - 24 - (length - 1) * SEGMENT_SPACING, 24, WORLD_WIDTH - 24);
+    for (let i = 0; i < length; i++) {
+      const x = clamp(headX - sweepDir * i * SEGMENT_SPACING, 16, WORLD_WIDTH - 16);
+      const y = startLane * CELL_SIZE + CELL_SIZE / 2;
+      const hp =
+        i === 0 && armoredHead
+          ? 2
+          : i > 0 && armoredBody && i % 2 === 0
+          ? 2
+          : 1;
+      segments.push({
+        id: nextId('seg'),
+        x,
+        y,
+        dx: sweepDir,
+        dy: 1,
+        isHead: i === 0,
+        diving: false,
+        targetRowY: null,
+        hp,
+      });
+    }
   }
+
   return {
     id: nextId('chain'),
     segments,
@@ -289,6 +366,47 @@ function getLevelConfig(wave: number) {
   };
 }
 
+interface StageThemeInfo {
+  biome: BiomeId;
+  worldName: string;
+  orientation: StageOrientation;
+}
+
+const BIOMES: Array<{ biome: BiomeId; worldName: string }> = [
+  { biome: 'ORBIT', worldName: 'DEEP ORBIT MIDNIGHT' },
+  { biome: 'SOLAR', worldName: 'SOLAR FLARE CANYON' },
+  { biome: 'NEBULA', worldName: 'TOXIC NEBULA REEF' },
+  { biome: 'CRYO', worldName: 'CRYO ASTEROID TRENCH' },
+  { biome: 'CYBER', worldName: 'APOCALYPTIC CYBER GRID' },
+  { biome: 'JUNGLE', worldName: 'EMERALD JUNGLE CANOPY' },
+  { biome: 'QUANTUM', worldName: 'QUANTUM SINGULARITY CORE' },
+  { biome: 'DESERT', worldName: 'GOLDEN DESERT DUSTSTORM' },
+  { biome: 'MAGMA', worldName: 'ECLIPSE MAGMA CITADEL' },
+];
+
+function getStageTheme(wave: number, isBossStage: boolean): StageThemeInfo {
+  if (isBossStage) {
+    const bossNum = Math.max(1, Math.floor(wave / 3));
+    const bossBiomes: Array<{ biome: BiomeId; worldName: string }> = [
+      { biome: 'SOLAR', worldName: 'HORNET SOLAR HIVE' },
+      { biome: 'CYBER', worldName: 'BEETLE IRON FORTRESS' },
+      { biome: 'MAGMA', worldName: 'TARANTULA ECLIPSE LAIR' },
+    ];
+    const picked = bossBiomes[(bossNum - 1) % bossBiomes.length];
+    return {
+      biome: picked.biome,
+      worldName: picked.worldName,
+      orientation: 'VERTICAL',
+    };
+  }
+  const picked = BIOMES[(Math.max(1, wave) - 1) % BIOMES.length];
+  return {
+    biome: picked.biome,
+    worldName: picked.worldName,
+    orientation: wave % 2 === 0 ? 'HORIZONTAL' : 'VERTICAL',
+  };
+}
+
 export function isBossWave(_wave: number): boolean {
   return false;
 }
@@ -299,18 +417,29 @@ export function createNewWorld(
 ): WorldSnapshot {
   const players = createPlayers(mode, names);
   const wave = 1;
+  const theme = getStageTheme(wave, false);
   const cfg = getLevelConfig(wave);
-  const initialChain = spawnCentipedeChain(cfg.chainLengths[0], cfg.speed, 1, 1);
+  const initialChain = spawnCentipedeChain(
+    cfg.chainLengths[0],
+    cfg.speed,
+    1,
+    1,
+    cfg.armoredHead,
+    cfg.armoredBody,
+    theme.orientation,
+  );
   const queuedChains = cfg.chainLengths.slice(1);
   const totalCreatures = cfg.chainLengths.reduce((s, n) => s + n, 0);
 
   return {
     mode,
     phase: 'LEVEL_TRANSITION',
+    orientation: theme.orientation,
+    biome: theme.biome,
     players,
     centipedes: [initialChain],
     queuedChains,
-    crystals: generateCrystalField(undefined, cfg.crystalTarget, players),
+    crystals: generateCrystalField(undefined, cfg.crystalTarget, players, theme.orientation),
     bullets: [],
     hazards: [],
     powerUps: [],
@@ -331,15 +460,15 @@ export function createNewWorld(
       centipedesDefeated: 0,
       bossesDefeated: 0,
     },
-    bannerText: 'LEVEL 1 · STARPEDE PATROL',
-    bannerSubtext: `${totalCreatures} Starpede segments · Solid crystals block your ship!`,
-    bannerTimer: 2.4,
+    bannerText: `LEVEL 1 · ${theme.worldName}`,
+    bannerSubtext: `${totalCreatures} Starpedes · 1 finger moves, 2nd finger fires, double-tap flips!`,
+    bannerTimer: 2.6,
     transition: {
       kind: 'INTRO',
       timer: 1.5,
       duration: 1.5,
-      title: 'LEVEL 1 · STARPEDE PATROL',
-      subtitle: `${totalCreatures} Starpede segments · Weave around solid crystals!`,
+      title: `LEVEL 1 · ${theme.worldName}`,
+      subtitle: `${totalCreatures} Starpedes · Vertical Ascent · Double-tap to shoot backwards!`,
     },
     events: [],
     tick: 0,
@@ -405,47 +534,70 @@ function maybeDropPowerUp(world: WorldSnapshot, x: number, y: number, chance: nu
     kind,
     x,
     y,
-    vy: 95,
+    vx: world.orientation === 'HORIZONTAL' ? -92 : 0,
+    vy: world.orientation === 'HORIZONTAL' ? 0 : 95,
     radius: 15,
   });
 }
 
-function pickSafeSpawnRow(players: PlayerState[], preferredRow = 1): number {
-  const candidateRows = [preferredRow, 1, 2, 3];
-  let bestRow = preferredRow;
+function pickSafeSpawnLane(
+  players: PlayerState[],
+  orientation: StageOrientation,
+  preferred = 1,
+): number {
+  const candidates = [preferred, 1, 2, 3];
+  let best = preferred;
   let bestMinDist = -1;
-  for (const row of candidateRows) {
-    const ry = row * CELL_SIZE + CELL_SIZE / 2;
+  for (const lane of candidates) {
     let minDist = 9999;
     for (const p of players) {
       if (!p.alive) continue;
-      minDist = Math.min(minDist, Math.abs(p.y - ry));
+      if (orientation === 'HORIZONTAL') {
+        const colX = (GRID_COLS - 1 - lane) * CELL_SIZE + CELL_SIZE / 2;
+        minDist = Math.min(minDist, Math.abs(p.x - colX));
+      } else {
+        const rowY = lane * CELL_SIZE + CELL_SIZE / 2;
+        minDist = Math.min(minDist, Math.abs(p.y - rowY));
+      }
     }
     if (minDist > bestMinDist) {
       bestMinDist = minDist;
-      bestRow = row;
+      best = lane;
     }
   }
-  return bestRow;
+  return best;
 }
 
 function setupStage(world: WorldSnapshot, wave: number, isBossStage: boolean) {
   world.stats.wave = wave;
   world.stats.isBossStage = isBossStage;
+  const theme = getStageTheme(wave, isBossStage);
+  world.orientation = theme.orientation;
+  world.biome = theme.biome;
+  positionPlayersForOrientation(world.players, theme.orientation);
   world.bullets = [];
   world.bossProjectiles = [];
   world.hazards = [];
   world.mathDrops = [];
+  world.powerUps = [];
 
   if (isBossStage) {
     const bossNum = Math.max(1, Math.floor(wave / 3));
     world.stats.bossStageNumber = bossNum;
     const crystalTarget = Math.min(26, 14 + bossNum * 3);
-    world.crystals = generateCrystalField(world.crystals, crystalTarget, world.players);
+    world.crystals = generateCrystalField(undefined, crystalTarget, world.players, 'VERTICAL');
     world.boss = spawnBoss(bossNum);
     const boss = world.boss;
     world.centipedes = [
-      spawnCentipedeChain(5, 160 + bossNum * 12, pickSafeSpawnRow(world.players, 1), 1),
+      spawnCentipedeChain(
+        5,
+        160 + bossNum * 12,
+        pickSafeSpawnLane(world.players, 'VERTICAL', 1),
+        1,
+        false,
+        false,
+        'VERTICAL',
+      ),
     ];
     world.queuedChains = [];
     world.stats.creaturesTotal = boss.maxHp;
@@ -453,29 +605,35 @@ function setupStage(world: WorldSnapshot, wave: number, isBossStage: boolean) {
     world.bannerText = `BOSS ${bossNum} · ${boss.name.toUpperCase()}`;
     world.bannerSubtext =
       boss.kind === 'BEE'
-        ? 'Fires aimed stinger darts & dives through blocks!'
+        ? `${theme.worldName} · Fires aimed stinger darts & dives!`
         : boss.kind === 'BEETLE'
-        ? 'Launches plasma shells & charges straight down!'
-        : 'Throws sticky webs that trap ships & pounces!';
+        ? `${theme.worldName} · Launches plasma shells & charges!`
+        : `${theme.worldName} · Throws sticky webs & pounces!`;
     world.bannerTimer = 3.0;
     world.events.push('BOSS_ALERT');
   } else {
     world.boss = null;
     const cfg = getLevelConfig(wave);
-    world.crystals = generateCrystalField(world.crystals, cfg.crystalTarget, world.players);
+    world.crystals = generateCrystalField(
+      undefined,
+      cfg.crystalTarget,
+      world.players,
+      theme.orientation,
+    );
 
     const activeChains: CentipedeChain[] = [];
     for (let i = 0; i < cfg.initialChains; i++) {
-      const row = pickSafeSpawnRow(world.players, i + 1);
+      const lane = pickSafeSpawnLane(world.players, theme.orientation, i + 1);
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
       activeChains.push(
         spawnCentipedeChain(
           cfg.chainLengths[i],
           cfg.speed * (1 + i * 0.04),
-          row,
+          lane,
           dir,
           cfg.armoredHead,
           cfg.armoredBody,
+          theme.orientation,
         ),
       );
     }
@@ -485,24 +643,16 @@ function setupStage(world: WorldSnapshot, wave: number, isBossStage: boolean) {
     world.stats.creaturesTotal = totalCreatures;
     world.stats.creaturesRemaining = totalCreatures;
 
-    if (wave === 2) {
-      world.bannerText = 'LEVEL 2 · SCORPION COMETS';
-      world.bannerSubtext = `${totalCreatures} Starpedes · ${cfg.crystalTarget} solid blocks & Scorpions!`;
-    } else if (wave === 3) {
-      world.bannerText = 'LEVEL 3 · FINAL APPROACH TO BOSS 1';
-      world.bannerSubtext = `${totalCreatures} Starpedes · Clear Level 3 to unlock Boss 1!`;
-    } else if (wave === 4) {
-      world.bannerText = 'LEVEL 4 · ARMORED HEAD SWARM';
-      world.bannerSubtext = `${totalCreatures} Starpedes · 2-hit Armored Heads & ${cfg.crystalTarget} blocks!`;
-    } else if (wave === 5) {
-      world.bannerText = 'LEVEL 5 · HYPER CRYSTAL MAZE';
-      world.bannerSubtext = `${totalCreatures} Starpedes · Dense blocks & fast hazards!`;
-    } else if (wave >= 6) {
-      world.bannerText = `LEVEL ${wave} · GALACTIC OVERDRIVE`;
-      world.bannerSubtext = `${totalCreatures} Armored Starpedes · ${cfg.crystalTarget} crystal blocks!`;
+    const dirLabel = theme.orientation === 'HORIZONTAL' ? 'Horizontal Trench' : 'Vertical Ascent';
+    world.bannerText = `LEVEL ${wave} · ${theme.worldName}`;
+    if (wave % 3 === 0) {
+      world.bannerSubtext = `${dirLabel} · ${totalCreatures} Starpedes · Clear to unlock Boss ${Math.floor(wave / 3)}!`;
+    } else if (cfg.armoredBody) {
+      world.bannerSubtext = `${dirLabel} · ${totalCreatures} Armored Starpedes · ${cfg.crystalTarget} solid blocks!`;
+    } else if (cfg.armoredHead) {
+      world.bannerSubtext = `${dirLabel} · ${totalCreatures} Starpedes · 2-hit Armored Heads!`;
     } else {
-      world.bannerText = `LEVEL ${wave} · STARPEDE ATTACK`;
-      world.bannerSubtext = `${totalCreatures} Starpedes · Faster pace!`;
+      world.bannerSubtext = `${dirLabel} · ${totalCreatures} Starpedes · ${cfg.crystalTarget} solid blocks!`;
     }
     world.bannerTimer = 2.6;
   }
@@ -514,6 +664,9 @@ export function applyPlayerInput(world: WorldSnapshot, input: PlayerInputPayload
   player.targetX = clamp(input.targetX, PLAYER_MIN_X, PLAYER_MAX_X);
   player.targetY = clamp(input.targetY, PLAYER_MIN_Y, PLAYER_MAX_Y);
   player.firing = input.firing;
+  if (input.flipToggle) {
+    player.facingFlip = !player.facingFlip;
+  }
 }
 
 export function applyPowerUpToPlayers(world: WorldSnapshot, kind: PowerUpKind) {
@@ -589,10 +742,27 @@ export function submitMathChoice(world: WorldSnapshot, choice: number): boolean 
           p.hp = p.maxHp;
           p.invulnTimer = 2.5;
           p.shieldTimer = 4.0;
-          p.x = p.id === 1 && world.players.length === 2 ? WORLD_WIDTH * 0.3 : p.id === 2 ? WORLD_WIDTH * 0.7 : WORLD_WIDTH / 2;
-          p.y = WORLD_HEIGHT - 60;
+          if (world.orientation === 'HORIZONTAL') {
+            p.x = 72;
+            p.y =
+              world.players.length === 1
+                ? WORLD_HEIGHT * 0.5
+                : p.id === 1
+                ? WORLD_HEIGHT * 0.32
+                : WORLD_HEIGHT * 0.68;
+          } else {
+            p.x =
+              p.id === 1 && world.players.length === 2
+                ? WORLD_WIDTH * 0.3
+                : p.id === 2
+                ? WORLD_WIDTH * 0.7
+                : WORLD_WIDTH / 2;
+            p.y = WORLD_HEIGHT - 60;
+          }
           p.targetX = p.x;
           p.targetY = p.y;
+          p.facingFlip = false;
+          p.flipAnim = 0;
         }
         // Clear hazards & reset boss swoop so revival feels fair!
         world.bossProjectiles = [];
@@ -604,7 +774,12 @@ export function submitMathChoice(world: WorldSnapshot, choice: number): boolean 
         }
         for (const chain of world.centipedes) {
           for (const seg of chain.segments) {
-            if (seg.y > WORLD_HEIGHT - 220) {
+            if (world.orientation === 'HORIZONTAL' && seg.x < 220) {
+              seg.x = (GRID_COLS - 4) * CELL_SIZE + CELL_SIZE / 2;
+              seg.diving = false;
+              seg.dx = -1;
+              seg.targetRowY = null;
+            } else if (world.orientation === 'VERTICAL' && seg.y > WORLD_HEIGHT - 220) {
               seg.y = 4 * CELL_SIZE + CELL_SIZE / 2;
               seg.diving = false;
               seg.dy = 1;
@@ -889,24 +1064,51 @@ function resolvePlayerCrystalCollisions(
       }
     }
 
+    const flipTarget = p.facingFlip ? 1 : 0;
+    if (p.flipAnim < flipTarget) {
+      p.flipAnim = Math.min(1, p.flipAnim + dt * 6.5);
+    } else if (p.flipAnim > flipTarget) {
+      p.flipAnim = Math.max(0, p.flipAnim - dt * 6.5);
+    }
+
     p.fireCooldown = Math.max(0, p.fireCooldown - dt);
     if (p.firing && p.fireCooldown <= 0 && world.bullets.length < 36) {
       const cooldown = p.weaponType === 'RAPID' ? 0.095 : 0.175;
       p.fireCooldown = cooldown;
+      const baseAngle =
+        world.orientation === 'VERTICAL'
+          ? p.facingFlip
+            ? Math.PI / 2
+            : -Math.PI / 2
+          : p.facingFlip
+          ? Math.PI
+          : 0;
+      const aimCos = Math.cos(baseAngle);
+      const aimSin = Math.sin(baseAngle);
+
       if (p.weaponType === 'TRIPLE') {
-        world.bullets.push(
-          { id: nextId('b'), ownerId: p.id, x: p.x, y: p.y - 18, vx: 0, vy: -900, color: p.color },
-          { id: nextId('b'), ownerId: p.id, x: p.x - 8, y: p.y - 14, vx: -155, vy: -875, color: p.color },
-          { id: nextId('b'), ownerId: p.id, x: p.x + 8, y: p.y - 14, vx: 155, vy: -875, color: p.color },
-        );
+        const angles = [baseAngle, baseAngle - 0.18, baseAngle + 0.18];
+        for (let i = 0; i < angles.length; i++) {
+          const ang = angles[i];
+          const spd = i === 0 ? 900 : 890;
+          world.bullets.push({
+            id: nextId('b'),
+            ownerId: p.id,
+            x: p.x + Math.cos(ang) * 16,
+            y: p.y + Math.sin(ang) * 16,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            color: p.color,
+          });
+        }
       } else {
         world.bullets.push({
           id: nextId('b'),
           ownerId: p.id,
-          x: p.x,
-          y: p.y - 18,
-          vx: 0,
-          vy: -920,
+          x: p.x + aimCos * 18,
+          y: p.y + aimSin * 18,
+          vx: aimCos * 920,
+          vy: aimSin * 920,
           color: p.color,
         });
       }
@@ -919,7 +1121,7 @@ function resolvePlayerCrystalCollisions(
   for (const b of world.bullets) {
     b.x += b.vx * dt;
     b.y += b.vy * dt;
-    if (b.y < -20 || b.x < -20 || b.x > WORLD_WIDTH + 20) {
+    if (b.y < -24 || b.y > WORLD_HEIGHT + 24 || b.x < -24 || b.x > WORLD_WIDTH + 24) {
       continue;
     }
 
@@ -998,10 +1200,14 @@ function resolvePlayerCrystalCollisions(
           addFloatingText(world, hitSeg.x, hitSeg.y - 10, `+${pts}`, '#34D399');
           world.events.push('EXPLOSION');
 
-          // Spawn a space crystal where segment popped (skip if overlapping a player!)
+          // Spawn a space crystal where segment popped (skip launch edge & player!)
           const col = toCol(hitSeg.x);
           const row = toRow(hitSeg.y);
-          if (row >= 1 && row <= 25) {
+          const canDropBlock =
+            world.orientation === 'HORIZONTAL'
+              ? col >= 2 && col <= GRID_COLS - 2
+              : row >= 1 && row <= 25;
+          if (canDropBlock) {
             const key = cellKey(col, row);
             const cx = col * CELL_SIZE + CELL_SIZE / 2;
             const cy = row * CELL_SIZE + CELL_SIZE / 2;
@@ -1021,11 +1227,18 @@ function resolvePlayerCrystalCollisions(
           const before = chain.segments.slice(0, hitSegIdx);
           const after = chain.segments.slice(hitSegIdx + 1);
           if (before.length > 0 && after.length > 0) {
-            const leadDir = before[0].dx;
+            const leadDx = before[0].dx;
+            const leadDy = before[0].dy;
             const reversedTail = [...after].reverse();
             for (let k = 0; k < reversedTail.length; k++) {
               reversedTail[k].isHead = k === 0;
-              reversedTail[k].dx = (leadDir === 1 ? -1 : 1) as 1 | -1;
+              if (world.orientation === 'HORIZONTAL') {
+                reversedTail[k].dx = leadDx;
+                reversedTail[k].dy = (leadDy === 1 ? -1 : 1) as 1 | -1;
+              } else {
+                reversedTail[k].dx = (leadDx === 1 ? -1 : 1) as 1 | -1;
+                reversedTail[k].dy = leadDy;
+              }
               reversedTail[k].targetRowY = null;
               reversedTail[k].diving = false;
             }
@@ -1124,52 +1337,97 @@ function resolvePlayerCrystalCollisions(
   }
   world.bullets = remainingBullets;
 
-  // 3. Move Centipedes (head navigates, body segments follow linked chain)
+  // 3. Move Centipedes (head navigates along vertical or horizontal axis, body follows linked chain)
   for (const chain of world.centipedes) {
     if (chain.segments.length === 0) continue;
     const moveDist = chain.speed * dt;
     const head = chain.segments[0];
     head.isHead = true;
 
-    if (head.diving) {
-      head.y += chain.speed * 1.45 * dt;
-      if (head.y >= 26 * CELL_SIZE + CELL_SIZE / 2) {
-        head.y = 26 * CELL_SIZE + CELL_SIZE / 2;
-        head.diving = false;
-        head.dy = -1;
-      }
-    } else if (head.targetRowY !== null) {
-      const dirY = head.targetRowY > head.y ? 1 : -1;
-      head.y += dirY * moveDist * 1.35;
-      if ((dirY === 1 && head.y >= head.targetRowY) || (dirY === -1 && head.y <= head.targetRowY)) {
-        head.y = head.targetRowY;
-        head.targetRowY = null;
-      }
-    } else {
-      const nextX = head.x + head.dx * moveDist;
-      const curRow = toRow(head.y);
-      const aheadCol = toCol(nextX + head.dx * 12);
-      const hitWall = nextX <= 15 || nextX >= WORLD_WIDTH - 15;
-      const aheadCrystal = crystalMap.get(cellKey(aheadCol, curRow));
-
-      if (hitWall || aheadCrystal) {
-        if (aheadCrystal?.poisoned && curRow < 25) {
-          head.diving = true;
-        } else {
-          let nextRow = curRow + head.dy;
-          if (nextRow >= GRID_ROWS - 1) {
-            head.dy = -1;
-            nextRow = curRow - 1;
-          } else if (curRow >= 21 && head.dy === -1 && nextRow < 21) {
-            head.dy = 1;
-            nextRow = curRow + 1;
-          }
-          head.dx = (head.dx === 1 ? -1 : 1) as 1 | -1;
-          head.targetRowY = clamp(nextRow, 1, GRID_ROWS - 2) * CELL_SIZE + CELL_SIZE / 2;
-          head.x = clamp(head.x, 16, WORLD_WIDTH - 16);
+    if (world.orientation === 'HORIZONTAL') {
+      if (head.diving) {
+        head.x -= chain.speed * 1.45 * dt;
+        const leftGoal = 1 * CELL_SIZE + CELL_SIZE / 2;
+        if (head.x <= leftGoal) {
+          head.x = leftGoal;
+          head.diving = false;
+          head.dx = 1;
+        }
+      } else if (head.targetRowY !== null) {
+        const dirX = head.targetRowY > head.x ? 1 : -1;
+        head.x += dirX * moveDist * 1.35;
+        if ((dirX === 1 && head.x >= head.targetRowY) || (dirX === -1 && head.x <= head.targetRowY)) {
+          head.x = head.targetRowY;
+          head.targetRowY = null;
         }
       } else {
-        head.x = nextX;
+        const nextY = head.y + head.dy * moveDist;
+        const curCol = toCol(head.x);
+        const aheadRow = toRow(nextY + head.dy * 12);
+        const hitWall = nextY <= 15 || nextY >= WORLD_HEIGHT - 15;
+        const aheadCrystal = crystalMap.get(cellKey(curCol, aheadRow));
+
+        if (hitWall || aheadCrystal) {
+          if (aheadCrystal?.poisoned && curCol > 2) {
+            head.diving = true;
+          } else {
+            let nextCol = curCol + head.dx;
+            if (nextCol <= 0) {
+              head.dx = 1;
+              nextCol = curCol + 1;
+            } else if (curCol <= 5 && head.dx === 1 && nextCol > 5) {
+              head.dx = -1;
+              nextCol = curCol - 1;
+            }
+            head.dy = (head.dy === 1 ? -1 : 1) as 1 | -1;
+            head.targetRowY = clamp(nextCol, 1, GRID_COLS - 2) * CELL_SIZE + CELL_SIZE / 2;
+            head.y = clamp(head.y, 16, WORLD_HEIGHT - 16);
+          }
+        } else {
+          head.y = nextY;
+        }
+      }
+    } else {
+      if (head.diving) {
+        head.y += chain.speed * 1.45 * dt;
+        if (head.y >= 26 * CELL_SIZE + CELL_SIZE / 2) {
+          head.y = 26 * CELL_SIZE + CELL_SIZE / 2;
+          head.diving = false;
+          head.dy = -1;
+        }
+      } else if (head.targetRowY !== null) {
+        const dirY = head.targetRowY > head.y ? 1 : -1;
+        head.y += dirY * moveDist * 1.35;
+        if ((dirY === 1 && head.y >= head.targetRowY) || (dirY === -1 && head.y <= head.targetRowY)) {
+          head.y = head.targetRowY;
+          head.targetRowY = null;
+        }
+      } else {
+        const nextX = head.x + head.dx * moveDist;
+        const curRow = toRow(head.y);
+        const aheadCol = toCol(nextX + head.dx * 12);
+        const hitWall = nextX <= 15 || nextX >= WORLD_WIDTH - 15;
+        const aheadCrystal = crystalMap.get(cellKey(aheadCol, curRow));
+
+        if (hitWall || aheadCrystal) {
+          if (aheadCrystal?.poisoned && curRow < 25) {
+            head.diving = true;
+          } else {
+            let nextRow = curRow + head.dy;
+            if (nextRow >= GRID_ROWS - 1) {
+              head.dy = -1;
+              nextRow = curRow - 1;
+            } else if (curRow >= 21 && head.dy === -1 && nextRow < 21) {
+              head.dy = 1;
+              nextRow = curRow + 1;
+            }
+            head.dx = (head.dx === 1 ? -1 : 1) as 1 | -1;
+            head.targetRowY = clamp(nextRow, 1, GRID_ROWS - 2) * CELL_SIZE + CELL_SIZE / 2;
+            head.x = clamp(head.x, 16, WORLD_WIDTH - 16);
+          }
+        } else {
+          head.x = nextX;
+        }
       }
     }
 
@@ -1185,12 +1443,13 @@ function resolvePlayerCrystalCollisions(
         seg.x += (vx / dist) * pull;
         seg.y += (vy / dist) * pull;
       }
-      if (Math.abs(vx) > 0.5) {
-        seg.dx = vx > 0 ? 1 : -1;
+      if (world.orientation === 'HORIZONTAL') {
+        seg.dx = Math.abs(vx) > 0.5 ? (vx > 0 ? 1 : -1) : prev.dx;
+        seg.dy = Math.abs(vy) > 0.5 ? (vy > 0 ? 1 : -1) : prev.dy;
       } else {
-        seg.dx = prev.dx;
+        seg.dx = Math.abs(vx) > 0.5 ? (vx > 0 ? 1 : -1) : prev.dx;
+        seg.dy = prev.dy;
       }
-      seg.dy = prev.dy;
       seg.diving = prev.diving;
     }
 
@@ -1219,58 +1478,113 @@ function resolvePlayerCrystalCollisions(
     const nextLen = world.queuedChains.shift()!;
     const cfg = getLevelConfig(world.stats.wave);
     const dir: 1 | -1 = world.queuedChains.length % 2 === 0 ? 1 : -1;
-    const row = pickSafeSpawnRow(world.players, 1);
+    const lane = pickSafeSpawnLane(world.players, world.orientation, 1);
     world.centipedes.push(
-      spawnCentipedeChain(nextLen, cfg.speed, row, dir, cfg.armoredHead, cfg.armoredBody),
+      spawnCentipedeChain(
+        nextLen,
+        cfg.speed,
+        lane,
+        dir,
+        cfg.armoredHead,
+        cfg.armoredBody,
+        world.orientation,
+      ),
     );
-    addFloatingText(world, WORLD_WIDTH / 2, row * CELL_SIZE + 16, 'NEW STARPEDE WAVE!', '#38BDF8');
+    const fx = world.orientation === 'HORIZONTAL' ? (GRID_COLS - 1 - lane) * CELL_SIZE : WORLD_WIDTH / 2;
+    const fy = world.orientation === 'HORIZONTAL' ? WORLD_HEIGHT / 2 : lane * CELL_SIZE + 16;
+    addFloatingText(world, fx, fy, 'NEW STARPEDE WAVE!', '#38BDF8');
   }
 
   // 4. Spawn & update Hazards (Spider, Flea, Scorpion) — flying bad guys pass freely over crystals
   const maxHazards = world.stats.wave >= 6 ? 4 : world.stats.wave >= 3 ? 3 : world.stats.wave >= 2 ? 2 : 1;
   if (world.hazards.length < maxHazards && Math.random() < dt * (0.24 + world.stats.wave * 0.05)) {
     const roll = Math.random();
-    const bottomCrystals = world.crystals.filter((c) => c.row >= 20).length;
-    if (bottomCrystals < 4 && roll < 0.45) {
-      const col = Math.floor(Math.random() * GRID_COLS);
-      world.hazards.push({
-        id: nextId('hz'),
-        kind: 'FLEA',
-        x: col * CELL_SIZE + 15,
-        y: 20,
-        vx: 0,
-        vy: 175 + world.stats.wave * 10,
-        hp: 2,
-        radius: 14,
-        timer: 0,
-      });
-    } else if (roll < 0.78) {
-      const fromLeft = Math.random() < 0.5;
-      world.hazards.push({
-        id: nextId('hz'),
-        kind: 'SPIDER',
-        x: fromLeft ? -16 : WORLD_WIDTH + 16,
-        y: SPIDER_MIN_Y + 80,
-        vx: (fromLeft ? 1 : -1) * (135 + world.stats.wave * 8),
-        vy: 120,
-        hp: 1,
-        radius: 16,
-        timer: 0,
-      });
-    } else if (world.stats.wave >= 2) {
-      const fromLeft = Math.random() < 0.5;
-      const row = 5 + Math.floor(Math.random() * 12);
-      world.hazards.push({
-        id: nextId('hz'),
-        kind: 'SCORPION',
-        x: fromLeft ? -16 : WORLD_WIDTH + 16,
-        y: row * CELL_SIZE + 15,
-        vx: (fromLeft ? 1 : -1) * (150 + world.stats.wave * 8),
-        vy: 0,
-        hp: 2,
-        radius: 15,
-        timer: 0,
-      });
+    if (world.orientation === 'HORIZONTAL') {
+      const leftBlocks = world.crystals.filter((c) => c.col <= 6).length;
+      if (leftBlocks < 4 && roll < 0.45) {
+        const row = Math.floor(Math.random() * GRID_ROWS);
+        world.hazards.push({
+          id: nextId('hz'),
+          kind: 'FLEA',
+          x: WORLD_WIDTH - 20,
+          y: row * CELL_SIZE + 15,
+          vx: -(175 + world.stats.wave * 10),
+          vy: 0,
+          hp: 2,
+          radius: 14,
+          timer: 0,
+        });
+      } else if (roll < 0.78) {
+        const fromTop = Math.random() < 0.5;
+        world.hazards.push({
+          id: nextId('hz'),
+          kind: 'SPIDER',
+          x: 90,
+          y: fromTop ? -16 : WORLD_HEIGHT + 16,
+          vx: 115,
+          vy: (fromTop ? 1 : -1) * (135 + world.stats.wave * 8),
+          hp: 1,
+          radius: 16,
+          timer: 0,
+        });
+      } else if (world.stats.wave >= 2) {
+        const fromTop = Math.random() < 0.5;
+        const col = 5 + Math.floor(Math.random() * 13);
+        world.hazards.push({
+          id: nextId('hz'),
+          kind: 'SCORPION',
+          x: col * CELL_SIZE + 15,
+          y: fromTop ? -16 : WORLD_HEIGHT + 16,
+          vx: 0,
+          vy: (fromTop ? 1 : -1) * (150 + world.stats.wave * 8),
+          hp: 2,
+          radius: 15,
+          timer: 0,
+        });
+      }
+    } else {
+      const bottomCrystals = world.crystals.filter((c) => c.row >= 20).length;
+      if (bottomCrystals < 4 && roll < 0.45) {
+        const col = Math.floor(Math.random() * GRID_COLS);
+        world.hazards.push({
+          id: nextId('hz'),
+          kind: 'FLEA',
+          x: col * CELL_SIZE + 15,
+          y: 20,
+          vx: 0,
+          vy: 175 + world.stats.wave * 10,
+          hp: 2,
+          radius: 14,
+          timer: 0,
+        });
+      } else if (roll < 0.78) {
+        const fromLeft = Math.random() < 0.5;
+        world.hazards.push({
+          id: nextId('hz'),
+          kind: 'SPIDER',
+          x: fromLeft ? -16 : WORLD_WIDTH + 16,
+          y: SPIDER_MIN_Y + 80,
+          vx: (fromLeft ? 1 : -1) * (135 + world.stats.wave * 8),
+          vy: 120,
+          hp: 1,
+          radius: 16,
+          timer: 0,
+        });
+      } else if (world.stats.wave >= 2) {
+        const fromLeft = Math.random() < 0.5;
+        const row = 5 + Math.floor(Math.random() * 12);
+        world.hazards.push({
+          id: nextId('hz'),
+          kind: 'SCORPION',
+          x: fromLeft ? -16 : WORLD_WIDTH + 16,
+          y: row * CELL_SIZE + 15,
+          vx: (fromLeft ? 1 : -1) * (150 + world.stats.wave * 8),
+          vy: 0,
+          hp: 2,
+          radius: 15,
+          timer: 0,
+        });
+      }
     }
   }
 
@@ -1280,15 +1594,28 @@ function resolvePlayerCrystalCollisions(
     if (hz.kind === 'SPIDER') {
       hz.x += hz.vx * dt;
       hz.y += hz.vy * dt;
-      if (hz.y < SPIDER_MIN_Y) {
-        hz.y = SPIDER_MIN_Y;
-        hz.vy = Math.abs(hz.vy);
-      } else if (hz.y > PLAYER_MAX_Y) {
-        hz.y = PLAYER_MAX_Y;
-        hz.vy = -Math.abs(hz.vy);
-      }
-      if (Math.random() < dt * 1.4) {
-        hz.vy = (Math.random() < 0.5 ? -1 : 1) * (110 + Math.random() * 70);
+      if (world.orientation === 'HORIZONTAL') {
+        if (hz.x < PLAYER_MIN_X) {
+          hz.x = PLAYER_MIN_X;
+          hz.vx = Math.abs(hz.vx);
+        } else if (hz.x > 210) {
+          hz.x = 210;
+          hz.vx = -Math.abs(hz.vx);
+        }
+        if (Math.random() < dt * 1.4) {
+          hz.vx = (Math.random() < 0.5 ? -1 : 1) * (110 + Math.random() * 70);
+        }
+      } else {
+        if (hz.y < SPIDER_MIN_Y) {
+          hz.y = SPIDER_MIN_Y;
+          hz.vy = Math.abs(hz.vy);
+        } else if (hz.y > PLAYER_MAX_Y) {
+          hz.y = PLAYER_MAX_Y;
+          hz.vy = -Math.abs(hz.vy);
+        }
+        if (Math.random() < dt * 1.4) {
+          hz.vy = (Math.random() < 0.5 ? -1 : 1) * (110 + Math.random() * 70);
+        }
       }
       // Spider clears crystals it touches
       const key = cellKey(toCol(hz.x), toRow(hz.y));
@@ -1297,12 +1624,17 @@ function resolvePlayerCrystalCollisions(
         world.crystals = world.crystals.filter((c) => c.key !== key);
       }
     } else if (hz.kind === 'FLEA') {
+      hz.x += hz.vx * dt;
       hz.y += hz.vy * dt;
       if (hz.timer >= 0.28) {
         hz.timer = 0;
         const col = toCol(hz.x);
         const row = toRow(hz.y);
-        if (row >= 3 && row <= 24 && Math.random() < 0.28) {
+        const validDrop =
+          world.orientation === 'HORIZONTAL'
+            ? col >= 3 && col <= 20
+            : row >= 3 && row <= 24;
+        if (validDrop && Math.random() < 0.28) {
           const key = cellKey(col, row);
           if (!crystalMap.has(key)) {
             const cr: Crystal = { key, col, row, hp: 4, maxHp: 4, poisoned: false };
@@ -1313,6 +1645,7 @@ function resolvePlayerCrystalCollisions(
       }
     } else if (hz.kind === 'SCORPION') {
       hz.x += hz.vx * dt;
+      hz.y += hz.vy * dt;
       const key = cellKey(toCol(hz.x), toRow(hz.y));
       const cr = crystalMap.get(key);
       if (cr) {
@@ -1330,7 +1663,12 @@ function resolvePlayerCrystalCollisions(
       }
     }
 
-    if (hz.x >= -40 && hz.x <= WORLD_WIDTH + 40 && hz.y <= WORLD_HEIGHT + 40) {
+    if (
+      hz.x >= -40 &&
+      hz.x <= WORLD_WIDTH + 40 &&
+      hz.y >= -40 &&
+      hz.y <= WORLD_HEIGHT + 40
+    ) {
       nextHazards.push(hz);
     }
   }
@@ -1516,8 +1854,9 @@ function resolvePlayerCrystalCollisions(
   // 6. Power-ups
   const nextPowerUps: PowerUp[] = [];
   for (const pu of world.powerUps) {
+    pu.x += pu.vx * dt;
     pu.y += pu.vy * dt;
-    if (pu.y > WORLD_HEIGHT + 24) continue;
+    if (pu.y > WORLD_HEIGHT + 24 || pu.x < -24) continue;
 
     let collected = false;
     for (const p of world.players) {
@@ -1551,20 +1890,34 @@ function resolvePlayerCrystalCollisions(
     world.mathDropTimer = 14 + Math.random() * 6;
     const rewards: PowerUpKind[] = ['TRIPLE', 'RAPID', 'SHIELD', 'HEART'];
     const reward = rewards[Math.floor(Math.random() * rewards.length)];
-    world.mathDrops.push({
-      id: nextId('md'),
-      x: 90 + Math.random() * (WORLD_WIDTH - 180),
-      y: -26,
-      vy: 64,
-      reward,
-      prompt: generateMathPrompt(world.math.tier),
-    });
+    if (world.orientation === 'HORIZONTAL') {
+      world.mathDrops.push({
+        id: nextId('md'),
+        x: WORLD_WIDTH + 32,
+        y: 90 + Math.random() * (WORLD_HEIGHT - 180),
+        vx: -64,
+        vy: 0,
+        reward,
+        prompt: generateMathPrompt(world.math.tier),
+      });
+    } else {
+      world.mathDrops.push({
+        id: nextId('md'),
+        x: 90 + Math.random() * (WORLD_WIDTH - 180),
+        y: -26,
+        vx: 0,
+        vy: 64,
+        reward,
+        prompt: generateMathPrompt(world.math.tier),
+      });
+    }
   }
 
   const nextMathDrops: typeof world.mathDrops = [];
   for (const drop of world.mathDrops) {
+    drop.x += drop.vx * dt;
     drop.y += drop.vy * dt;
-    if (drop.y > WORLD_HEIGHT + 36) continue;
+    if (drop.y > WORLD_HEIGHT + 36 || drop.x < -64) continue;
 
     let grabbed = false;
     for (const p of world.players) {

@@ -11,6 +11,7 @@ import {
   Wifi,
   Rocket,
   Home,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { GameCanvas } from './components/GameCanvas';
 import { MathModal } from './components/MathModal';
@@ -228,7 +229,9 @@ export default function App() {
       if (!w || w.mode === 'ONLINE_2P') return;
 
       const prevPhase = w.phase;
+      const prevFlips = w.players.map((p) => p.facingFlip).join(',');
       stepWorld(w, dt);
+      const currFlips = w.players.map((p) => p.facingFlip).join(',');
 
       for (const ev of w.events) {
         arcadeAudio.playEvent(ev);
@@ -242,6 +245,7 @@ export default function App() {
       hudSyncAccum += dt;
       if (
         prevPhase !== w.phase ||
+        prevFlips !== currFlips ||
         w.events.includes('PLAYER_HIT') ||
         w.events.includes('POWERUP') ||
         (w.phase === 'LEVEL_TRANSITION' && hudSyncAccum >= 0.02) ||
@@ -280,7 +284,7 @@ export default function App() {
     if (!w) return;
     if (w.mode === 'ONLINE_2P') {
       const now = performance.now();
-      if (now - lastInputSentAtRef.current >= 24 || !input.firing) {
+      if (input.flipToggle || !input.firing || now - lastInputSentAtRef.current >= 24) {
         lastInputSentAtRef.current = now;
         sendWs({ type: 'player:input', input });
       }
@@ -290,6 +294,24 @@ export default function App() {
       applyPlayerInput(w, input);
     }
   }, []);
+
+  const handleFlipShip = () => {
+    const w = worldRef.current;
+    if (!w || w.phase !== 'PLAYING') return;
+    const pid: 1 | 2 = w.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
+    const player = w.players.find((p) => p.id === pid);
+    if (!player || !player.alive) return;
+    handlePlayerInput({
+      playerId: pid,
+      targetX: player.targetX,
+      targetY: player.targetY,
+      firing: player.firing,
+      flipToggle: true,
+    });
+    if (w.mode !== 'ONLINE_2P') {
+      setHudState({ ...w });
+    }
+  };
 
   const handleMathChoice = (choice: number) => {
     const w = worldRef.current;
@@ -365,10 +387,10 @@ export default function App() {
                 </div>
                 <div>
                   <div className="text-xs font-mono text-cyan-300 tracking-wide">
-                    Space Blaster Arcade
+                    9-World Space Blaster
                   </div>
                   <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-white tracking-tight text-balance">
-                    Starpede Math Blaster
+                    Centipede Apocalypse
                   </h1>
                 </div>
               </div>
@@ -383,18 +405,21 @@ export default function App() {
               </button>
             </div>
 
-            <p className="text-base text-slate-300 leading-relaxed mb-6">
-              Drag anywhere to steer your starfighter and auto-fire through splitting Starpedes and Mothership Bosses. Solve adaptive math challenges to recharge shields, unlock rapid blasters, and earn extra lives.
+            <p className="text-base text-slate-300 leading-relaxed mb-4">
+              Pilot through 9 distinct vertical and horizontal worlds, weave around solid terrain, flip 180° to fire backwards, and defeat Mothership Bosses. Solve adaptive math gates between worlds or grab glowing math bonuses in flight.
             </p>
 
-            {/* Unboxed Metadata Bar */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-slate-400 tabular-nums pb-6 mb-6 border-b border-white/10">
+            {/* Unboxed Metadata Bar & Touch Control Guide */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-slate-400 tabular-nums pb-4 mb-4 border-b border-white/10">
               <span>Family High Score: {highScore.toLocaleString()}</span>
               <span aria-hidden="true">·</span>
-              <span>iPad Multi-Touch Ready</span>
+              <span>9 Worlds (Vertical &amp; Horizontal)</span>
               <span aria-hidden="true">·</span>
               <span>Adaptive Math Tiers 1–4</span>
             </div>
+            <p className="text-xs font-mono text-cyan-200/90 mb-6">
+              Controls: 1 finger moves · Add 2nd finger to shoot · Double-tap (or Shift / F) flips 180°
+            </p>
 
             {/* Mode Launch Buttons */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -408,7 +433,7 @@ export default function App() {
                   Solo Mission
                 </span>
                 <span className="text-xs font-medium text-slate-900/80 mt-0.5">
-                  1 Player · Drag & blast
+                  1 Player · 1-finger steer, 2nd fires
                 </span>
               </button>
 
@@ -499,6 +524,9 @@ export default function App() {
                     ? hudState.stats.bossStageNumber
                     : hudState.stats.wave}
                 </span>
+                <span className="text-slate-400 ml-1" aria-hidden="true">
+                  {hudState.orientation === 'HORIZONTAL' ? '→' : '↑'}
+                </span>
               </div>
               <span className="text-slate-600">·</span>
               <div className="whitespace-nowrap">
@@ -554,6 +582,9 @@ export default function App() {
                     {p.shieldTimer > 0 && (
                       <Shield className="h-3.5 w-3.5 text-emerald-400" />
                     )}
+                    {p.facingFlip && (
+                      <span className="text-[10px] font-bold text-amber-300">REV</span>
+                    )}
                   </div>
                 );
               })}
@@ -561,6 +592,29 @@ export default function App() {
 
             {/* Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
+              {(() => {
+                const targetPid: 1 | 2 =
+                  hudState.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
+                const isFlipped = Boolean(
+                  hudState.players.find((p) => p.id === targetPid)?.facingFlip,
+                );
+                return (
+                  <button
+                    type="button"
+                    onClick={handleFlipShip}
+                    aria-label="Flip ship 180 degrees"
+                    title="Flip 180° (Double-tap or Shift / F)"
+                    className={`min-h-[40px] min-w-[40px] px-2 flex items-center justify-center gap-1 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                      isFlipped
+                        ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40 hover:bg-amber-400/30'
+                        : 'hover:bg-white/10 text-slate-300'
+                    }`}
+                  >
+                    <ArrowLeftRight className="h-4 w-4" />
+                    <span className="hidden sm:inline">FLIP</span>
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={toggleMute}

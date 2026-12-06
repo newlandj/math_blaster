@@ -3,7 +3,7 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../shared/simulation';
-import type { WorldSnapshot } from '../shared/types';
+import type { BiomeId, WorldSnapshot } from '../shared/types';
 
 interface Star {
   x: number;
@@ -14,12 +14,569 @@ interface Star {
 }
 
 const stars: Star[] = Array.from({ length: 85 }, (_, i) => ({
-  x: ((i * 197) % WORLD_WIDTH),
-  y: ((i * 313) % WORLD_HEIGHT),
+  x: (i * 197) % WORLD_WIDTH,
+  y: (i * 313) % WORLD_HEIGHT,
   size: (i % 3) * 0.7 + 0.9,
-  speed: (i % 4) * 10 + 12,
+  speed: (i % 4) * 14 + 18,
   alpha: 0.25 + ((i * 17) % 60) / 100,
 }));
+
+type BackdropMotif =
+  | 'STARS'
+  | 'WIND'
+  | 'SPORES'
+  | 'AURORA'
+  | 'GRID'
+  | 'FIREFLIES'
+  | 'WARP_RINGS'
+  | 'SAND'
+  | 'ECLIPSE';
+
+type ObstacleShape =
+  | 'CRYSTAL'
+  | 'JAGGED_ROCK'
+  | 'HEX_CORAL'
+  | 'PRISM_ICE'
+  | 'MONOLITH'
+  | 'STEPPED_STONE'
+  | 'SHARD'
+  | 'MESA'
+  | 'BASALT_LAVA';
+
+interface BiomeTheme {
+  skyStops: [string, string, string];
+  glowColor: string;
+  glowSecondary: string;
+  motif: BackdropMotif;
+  particleColor: string;
+  obstacleShape: ObstacleShape;
+  obstacleFillStrong: string;
+  obstacleFillWeak: string;
+  obstacleStrokeStrong: string;
+  obstacleStrokeWeak: string;
+  obstacleFacet: string;
+  pedeHeadFill: string;
+  pedeHeadStroke: string;
+  pedeBodyEven: string;
+  pedeBodyOdd: string;
+  pedeBodyStroke: string;
+  pedeLegColor: string;
+  pedeEyeColor: string;
+  bannerBorder: string;
+  bannerSubColor: string;
+}
+
+const BIOME_THEMES: Record<BiomeId, BiomeTheme> = {
+  ORBIT: {
+    skyStops: ['#050814', '#070B19', '#0C142B'],
+    glowColor: 'rgba(34, 211, 238, 0.10)',
+    glowSecondary: 'rgba(59, 130, 246, 0.05)',
+    motif: 'STARS',
+    particleColor: '226, 232, 240',
+    obstacleShape: 'CRYSTAL',
+    obstacleFillStrong: '#1E3A5F',
+    obstacleFillWeak: '#1E293B',
+    obstacleStrokeStrong: '#38BDF8',
+    obstacleStrokeWeak: '#7DD3FC',
+    obstacleFacet: 'rgba(125, 211, 252, 0.28)',
+    pedeHeadFill: '#059669',
+    pedeHeadStroke: '#6EE7B7',
+    pedeBodyEven: '#0F766E',
+    pedeBodyOdd: '#115E59',
+    pedeBodyStroke: '#2DD4BF',
+    pedeLegColor: '#34D399',
+    pedeEyeColor: '#FEF08A',
+    bannerBorder: 'rgba(34, 211, 238, 0.55)',
+    bannerSubColor: '#67E8F9',
+  },
+  SOLAR: {
+    skyStops: ['#1A0609', '#2E0B0E', '#4A180D'],
+    glowColor: 'rgba(251, 146, 60, 0.16)',
+    glowSecondary: 'rgba(239, 68, 68, 0.08)',
+    motif: 'WIND',
+    particleColor: '253, 186, 116',
+    obstacleShape: 'JAGGED_ROCK',
+    obstacleFillStrong: '#451A03',
+    obstacleFillWeak: '#29120A',
+    obstacleStrokeStrong: '#FB923C',
+    obstacleStrokeWeak: '#FBBF24',
+    obstacleFacet: 'rgba(251, 146, 60, 0.30)',
+    pedeHeadFill: '#EA580C',
+    pedeHeadStroke: '#FDE047',
+    pedeBodyEven: '#C2410C',
+    pedeBodyOdd: '#9A3412',
+    pedeBodyStroke: '#FDBA74',
+    pedeLegColor: '#FB923C',
+    pedeEyeColor: '#FEF9C3',
+    bannerBorder: 'rgba(251, 146, 60, 0.65)',
+    bannerSubColor: '#FDBA74',
+  },
+  NEBULA: {
+    skyStops: ['#110724', '#1E0D3B', '#2E1065'],
+    glowColor: 'rgba(217, 70, 239, 0.15)',
+    glowSecondary: 'rgba(163, 230, 53, 0.06)',
+    motif: 'SPORES',
+    particleColor: '240, 171, 252',
+    obstacleShape: 'HEX_CORAL',
+    obstacleFillStrong: '#581C87',
+    obstacleFillWeak: '#3B0764',
+    obstacleStrokeStrong: '#E879F9',
+    obstacleStrokeWeak: '#F0ABFC',
+    obstacleFacet: 'rgba(232, 121, 249, 0.28)',
+    pedeHeadFill: '#65A30D',
+    pedeHeadStroke: '#D9F99D',
+    pedeBodyEven: '#4D7C0F',
+    pedeBodyOdd: '#7E22CE',
+    pedeBodyStroke: '#BEF264',
+    pedeLegColor: '#A3E635',
+    pedeEyeColor: '#FDE047',
+    bannerBorder: 'rgba(232, 121, 249, 0.6)',
+    bannerSubColor: '#F0ABFC',
+  },
+  CRYO: {
+    skyStops: ['#041526', '#0A2540', '#0F3D5E'],
+    glowColor: 'rgba(103, 232, 249, 0.14)',
+    glowSecondary: 'rgba(191, 219, 254, 0.08)',
+    motif: 'AURORA',
+    particleColor: '186, 230, 253',
+    obstacleShape: 'PRISM_ICE',
+    obstacleFillStrong: '#0C4A6E',
+    obstacleFillWeak: '#164E63',
+    obstacleStrokeStrong: '#67E8F9',
+    obstacleStrokeWeak: '#E0F2FE',
+    obstacleFacet: 'rgba(224, 242, 254, 0.38)',
+    pedeHeadFill: '#0284C7',
+    pedeHeadStroke: '#E0F2FE',
+    pedeBodyEven: '#0369A1',
+    pedeBodyOdd: '#0E7490',
+    pedeBodyStroke: '#7DD3FC',
+    pedeLegColor: '#BAE6FD',
+    pedeEyeColor: '#FFFFFF',
+    bannerBorder: 'rgba(103, 232, 249, 0.65)',
+    bannerSubColor: '#BAE6FD',
+  },
+  CYBER: {
+    skyStops: ['#09040C', '#16081D', '#240B29'],
+    glowColor: 'rgba(244, 63, 94, 0.14)',
+    glowSecondary: 'rgba(250, 204, 21, 0.06)',
+    motif: 'GRID',
+    particleColor: '253, 164, 175',
+    obstacleShape: 'MONOLITH',
+    obstacleFillStrong: '#3F0D24',
+    obstacleFillWeak: '#270A18',
+    obstacleStrokeStrong: '#F43F5E',
+    obstacleStrokeWeak: '#FB7185',
+    obstacleFacet: 'rgba(251, 113, 133, 0.28)',
+    pedeHeadFill: '#E11D48',
+    pedeHeadStroke: '#FDE047',
+    pedeBodyEven: '#BE123C',
+    pedeBodyOdd: '#9F1239',
+    pedeBodyStroke: '#FDA4AF',
+    pedeLegColor: '#FB7185',
+    pedeEyeColor: '#FEF08A',
+    bannerBorder: 'rgba(244, 63, 94, 0.65)',
+    bannerSubColor: '#FDA4AF',
+  },
+  JUNGLE: {
+    skyStops: ['#031612', '#062821', '#0B3B2E'],
+    glowColor: 'rgba(52, 211, 153, 0.15)',
+    glowSecondary: 'rgba(250, 204, 21, 0.06)',
+    motif: 'FIREFLIES',
+    particleColor: '190, 242, 100',
+    obstacleShape: 'STEPPED_STONE',
+    obstacleFillStrong: '#14532D',
+    obstacleFillWeak: '#1A2E05',
+    obstacleStrokeStrong: '#4ADE80',
+    obstacleStrokeWeak: '#A3E635',
+    obstacleFacet: 'rgba(250, 204, 21, 0.25)',
+    pedeHeadFill: '#16A34A',
+    pedeHeadStroke: '#FEF08A',
+    pedeBodyEven: '#15803D',
+    pedeBodyOdd: '#3F6212',
+    pedeBodyStroke: '#86EFAC',
+    pedeLegColor: '#FACC15',
+    pedeEyeColor: '#FEF9C3',
+    bannerBorder: 'rgba(74, 222, 128, 0.6)',
+    bannerSubColor: '#BEF264',
+  },
+  QUANTUM: {
+    skyStops: ['#090617', '#130D2B', '#1D1442'],
+    glowColor: 'rgba(167, 139, 250, 0.16)',
+    glowSecondary: 'rgba(34, 211, 238, 0.08)',
+    motif: 'WARP_RINGS',
+    particleColor: '196, 181, 253',
+    obstacleShape: 'SHARD',
+    obstacleFillStrong: '#312E81',
+    obstacleFillWeak: '#1E1B4B',
+    obstacleStrokeStrong: '#A78BFA',
+    obstacleStrokeWeak: '#C4B5FD',
+    obstacleFacet: 'rgba(233, 213, 255, 0.35)',
+    pedeHeadFill: '#7C3AED',
+    pedeHeadStroke: '#67E8F9',
+    pedeBodyEven: '#6D28D9',
+    pedeBodyOdd: '#4338CA',
+    pedeBodyStroke: '#C4B5FD',
+    pedeLegColor: '#22D3EE',
+    pedeEyeColor: '#F0FDFA',
+    bannerBorder: 'rgba(167, 139, 250, 0.65)',
+    bannerSubColor: '#DDD6FE',
+  },
+  DESERT: {
+    skyStops: ['#211106', '#3A1E0A', '#5C2F0E'],
+    glowColor: 'rgba(245, 158, 11, 0.15)',
+    glowSecondary: 'rgba(217, 119, 6, 0.08)',
+    motif: 'SAND',
+    particleColor: '253, 224, 71',
+    obstacleShape: 'MESA',
+    obstacleFillStrong: '#78350F',
+    obstacleFillWeak: '#451A03',
+    obstacleStrokeStrong: '#F59E0B',
+    obstacleStrokeWeak: '#FCD34D',
+    obstacleFacet: 'rgba(253, 230, 138, 0.25)',
+    pedeHeadFill: '#D97706',
+    pedeHeadStroke: '#FEF08A',
+    pedeBodyEven: '#B45309',
+    pedeBodyOdd: '#991B1B',
+    pedeBodyStroke: '#FBBF24',
+    pedeLegColor: '#F59E0B',
+    pedeEyeColor: '#FEF9C3',
+    bannerBorder: 'rgba(245, 158, 11, 0.65)',
+    bannerSubColor: '#FDE68A',
+  },
+  MAGMA: {
+    skyStops: ['#0A0608', '#1C0A0C', '#330B0D'],
+    glowColor: 'rgba(239, 68, 68, 0.17)',
+    glowSecondary: 'rgba(251, 146, 60, 0.10)',
+    motif: 'ECLIPSE',
+    particleColor: '251, 146, 60',
+    obstacleShape: 'BASALT_LAVA',
+    obstacleFillStrong: '#291518',
+    obstacleFillWeak: '#1C1113',
+    obstacleStrokeStrong: '#EF4444',
+    obstacleStrokeWeak: '#F97316',
+    obstacleFacet: 'rgba(251, 146, 60, 0.45)',
+    pedeHeadFill: '#DC2626',
+    pedeHeadStroke: '#FDBA74',
+    pedeBodyEven: '#7F1D1D',
+    pedeBodyOdd: '#27272A',
+    pedeBodyStroke: '#F87171',
+    pedeLegColor: '#FB923C',
+    pedeEyeColor: '#FEF08A',
+    bannerBorder: 'rgba(239, 68, 68, 0.65)',
+    bannerSubColor: '#FCA5A5',
+  },
+};
+
+function drawBiomeBackdrop(
+  ctx: CanvasRenderingContext2D,
+  world: WorldSnapshot,
+  theme: BiomeTheme,
+  timeSec: number,
+) {
+  const isHoriz = world.orientation === 'HORIZONTAL';
+
+  // 1. Sky gradient
+  const bg = isHoriz
+    ? ctx.createLinearGradient(0, 0, WORLD_WIDTH, 0)
+    : ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
+  bg.addColorStop(0, theme.skyStops[0]);
+  bg.addColorStop(0.55, theme.skyStops[1]);
+  bg.addColorStop(1, theme.skyStops[2]);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+  // 2. Atmospheric radial glow
+  const gx = isHoriz ? WORLD_WIDTH * 0.78 : WORLD_WIDTH * 0.5;
+  const gy = isHoriz ? WORLD_HEIGHT * 0.5 : 150;
+  const nebula = ctx.createRadialGradient(gx, gy, 24, gx, gy, 420);
+  nebula.addColorStop(0, theme.glowColor);
+  nebula.addColorStop(0.55, theme.glowSecondary);
+  nebula.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = nebula;
+  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+  // 3. Signature motif overlays
+  if (theme.motif === 'GRID') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.14)';
+    ctx.lineWidth = 1;
+    const scrollY = (timeSec * 42) % 42;
+    for (let y = scrollY; y < WORLD_HEIGHT; y += 42) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(WORLD_WIDTH, y);
+      ctx.stroke();
+    }
+    const cx = WORLD_WIDTH / 2;
+    for (let offset = -5; offset <= 5; offset++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + offset * 48, 0);
+      ctx.lineTo(cx + offset * 96, WORLD_HEIGHT);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (theme.motif === 'AURORA') {
+    ctx.save();
+    for (let band = 0; band < 3; band++) {
+      ctx.strokeStyle =
+        band === 0
+          ? 'rgba(103, 232, 249, 0.12)'
+          : band === 1
+          ? 'rgba(52, 211, 153, 0.09)'
+          : 'rgba(191, 219, 254, 0.08)';
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      for (let x = 0; x <= WORLD_WIDTH; x += 24) {
+        const y =
+          140 +
+          band * 240 +
+          Math.sin(x * 0.012 + timeSec * (0.9 + band * 0.25) + band) * 32;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (theme.motif === 'WARP_RINGS') {
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const phase = ((timeSec * 0.28 + i / 6) % 1);
+      const radius = 30 + phase * 420;
+      ctx.strokeStyle = `rgba(167, 139, 250, ${(0.22 * (1 - phase)).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(WORLD_WIDTH / 2, WORLD_HEIGHT * 0.34, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (theme.motif === 'ECLIPSE') {
+    ctx.save();
+    const ex = WORLD_WIDTH / 2;
+    const ey = 175;
+    const pulse = 1 + Math.sin(timeSec * 2.2) * 0.05;
+    const corona = ctx.createRadialGradient(ex, ey, 42, ex, ey, 140 * pulse);
+    corona.addColorStop(0, 'rgba(251, 146, 60, 0.55)');
+    corona.addColorStop(0.5, 'rgba(239, 68, 68, 0.22)');
+    corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = corona;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 145 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#090406';
+    ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 50, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Parallax particles scrolling along stage direction
+  for (const s of stars) {
+    const px = isHoriz
+      ? (WORLD_WIDTH - ((s.x + timeSec * s.speed * 1.45) % WORLD_WIDTH))
+      : s.x;
+    const py = isHoriz
+      ? s.y
+      : (s.y + timeSec * s.speed) % WORLD_HEIGHT;
+    const twinkle = s.alpha * (0.72 + 0.28 * Math.sin(timeSec * 3.2 + s.x));
+    ctx.fillStyle = `rgba(${theme.particleColor}, ${twinkle.toFixed(2)})`;
+
+    if (theme.motif === 'WIND' || theme.motif === 'SAND') {
+      const len = theme.motif === 'WIND' ? 16 + s.size * 8 : 10 + s.size * 5;
+      ctx.fillRect(px, py, len, Math.max(1.2, s.size * 0.7));
+    } else if (theme.motif === 'SPORES' || theme.motif === 'FIREFLIES') {
+      const drift = Math.sin(timeSec * 2.1 + s.x) * 8;
+      ctx.beginPath();
+      ctx.arc(px + (isHoriz ? 0 : drift), py + (isHoriz ? drift : 0), s.size * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(px, py, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function drawObstacle(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  poisoned: boolean,
+  hp: number,
+  theme: BiomeTheme,
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  if (poisoned) {
+    ctx.fillStyle = '#A855F7';
+    ctx.strokeStyle = '#F0ABFC';
+  } else {
+    ctx.fillStyle = hp >= 3 ? theme.obstacleFillStrong : theme.obstacleFillWeak;
+    ctx.strokeStyle = hp >= 3 ? theme.obstacleStrokeStrong : theme.obstacleStrokeWeak;
+  }
+  ctx.lineWidth = 2;
+
+  switch (theme.obstacleShape) {
+    case 'JAGGED_ROCK': {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.05);
+      ctx.lineTo(r * 0.75, -r * 0.6);
+      ctx.lineTo(r * 1.02, 0.15 * r);
+      ctx.lineTo(r * 0.55, r * 0.92);
+      ctx.lineTo(-r * 0.62, r * 0.85);
+      ctx.lineTo(-r * 0.98, -r * 0.15);
+      ctx.lineTo(-r * 0.52, -r * 0.78);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = poisoned ? 'rgba(240, 171, 252, 0.45)' : theme.obstacleFacet;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.4, -r * 0.35);
+      ctx.lineTo(r * 0.35, r * 0.25);
+      ctx.stroke();
+      break;
+    }
+    case 'HEX_CORAL': {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i - Math.PI / 6;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = poisoned ? 'rgba(240, 171, 252, 0.45)' : theme.obstacleFacet;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'PRISM_ICE': {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.1);
+      ctx.lineTo(r * 0.95, 0);
+      ctx.lineTo(0, r * 1.1);
+      ctx.lineTo(-r * 0.95, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = poisoned ? 'rgba(240, 171, 252, 0.45)' : theme.obstacleFacet;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.75);
+      ctx.lineTo(r * 0.48, 0);
+      ctx.lineTo(0, r * 0.35);
+      ctx.lineTo(-r * 0.48, 0);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'MONOLITH': {
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.85, -r * 0.95, r * 1.7, r * 1.9, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = poisoned ? 'rgba(240, 171, 252, 0.45)' : theme.obstacleFacet;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(-r * 0.45, -r * 0.52, r * 0.9, r * 1.04);
+      break;
+    }
+    case 'STEPPED_STONE': {
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.92, -r * 0.85, r * 1.84, r * 1.7, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = poisoned ? 'rgba(240, 171, 252, 0.4)' : theme.obstacleFacet;
+      ctx.fillRect(-r * 0.55, -r * 0.45, r * 1.1, r * 0.35);
+      ctx.fillRect(-r * 0.4, r * 0.1, r * 0.8, r * 0.3);
+      break;
+    }
+    case 'SHARD': {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.25, -r * 1.12);
+      ctx.lineTo(r * 0.85, -r * 0.2);
+      ctx.lineTo(r * 0.35, r * 1.02);
+      ctx.lineTo(-r * 0.88, r * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = poisoned ? 'rgba(240, 171, 252, 0.45)' : theme.obstacleFacet;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.1, -r * 0.65);
+      ctx.lineTo(r * 0.4, -r * 0.05);
+      ctx.lineTo(-r * 0.2, r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case 'MESA': {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.62, -r * 0.82);
+      ctx.lineTo(r * 0.62, -r * 0.82);
+      ctx.lineTo(r * 0.98, r * 0.82);
+      ctx.lineTo(-r * 0.98, r * 0.82);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = poisoned ? 'rgba(240, 171, 252, 0.4)' : theme.obstacleFacet;
+      ctx.fillRect(-r * 0.58, -r * 0.18, r * 1.16, r * 0.26);
+      break;
+    }
+    case 'BASALT_LAVA': {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.5, -r * 0.95);
+      ctx.lineTo(r * 0.55, -r * 0.88);
+      ctx.lineTo(r * 0.96, -r * 0.1);
+      ctx.lineTo(r * 0.68, r * 0.9);
+      ctx.lineTo(-r * 0.58, r * 0.92);
+      ctx.lineTo(-r * 0.95, r * 0.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = poisoned ? '#F0ABFC' : theme.obstacleFacet;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, -r * 0.45);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(r * 0.5, -r * 0.2);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-r * 0.15, r * 0.58);
+      ctx.stroke();
+      break;
+    }
+    case 'CRYSTAL':
+    default: {
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r * 0.88, -r * 0.35);
+      ctx.lineTo(r * 0.65, r * 0.85);
+      ctx.lineTo(-r * 0.65, r * 0.85);
+      ctx.lineTo(-r * 0.88, -r * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = poisoned ? 'rgba(240, 171, 252, 0.35)' : theme.obstacleFacet;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(r * 0.45, -r * 0.15);
+      ctx.lineTo(0, r * 0.45);
+      ctx.lineTo(-r * 0.45, -r * 0.15);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
 
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
@@ -27,99 +584,57 @@ export function renderWorld(
   timeSec: number,
   localPlayerId?: 1 | 2,
 ) {
-  // 1. Deep space background
-  const bg = ctx.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-  bg.addColorStop(0, '#050814');
-  bg.addColorStop(0.65, '#070B19');
-  bg.addColorStop(1, '#0C142B');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  const theme = BIOME_THEMES[world.biome] ?? BIOME_THEMES.ORBIT;
+  const isHoriz = world.orientation === 'HORIZONTAL';
 
-  // Subtle top cosmic nebula glow
-  const nebula = ctx.createRadialGradient(
-    WORLD_WIDTH * 0.5,
-    140,
-    20,
-    WORLD_WIDTH * 0.5,
-    140,
-    360,
-  );
-  nebula.addColorStop(0, 'rgba(34, 211, 238, 0.08)');
-  nebula.addColorStop(0.5, 'rgba(59, 130, 246, 0.04)');
-  nebula.addColorStop(1, 'rgba(7, 11, 25, 0)');
-  ctx.fillStyle = nebula;
-  ctx.fillRect(0, 0, WORLD_WIDTH, 480);
+  // 1 & 2. Biome sky, glow, atmospheric motifs & directional particles
+  drawBiomeBackdrop(ctx, world, theme, timeSec);
 
-  // 2. Parallax Starfield
-  for (const s of stars) {
-    const sy = (s.y + timeSec * s.speed) % WORLD_HEIGHT;
-    const twinkle = s.alpha * (0.75 + 0.25 * Math.sin(timeSec * 3 + s.x));
-    ctx.fillStyle = `rgba(226, 232, 240, ${twinkle.toFixed(2)})`;
-    ctx.beginPath();
-    ctx.arc(s.x, sy, s.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 3. In Local 2P mode, draw subtle left/right touch divider near bottom
+  // 3. In Local 2P mode, draw touch-zone split divider
   if (world.mode === 'LOCAL_2P') {
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([8, 8]);
-    ctx.beginPath();
-    ctx.moveTo(WORLD_WIDTH / 2, WORLD_HEIGHT - 160);
-    ctx.lineTo(WORLD_WIDTH / 2, WORLD_HEIGHT - 12);
-    ctx.stroke();
 
-    ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.45)';
-    ctx.textAlign = 'left';
-    ctx.fillText('P1 DRAG ZONE', 18, WORLD_HEIGHT - 12);
+    if (isHoriz) {
+      ctx.beginPath();
+      ctx.moveTo(12, WORLD_HEIGHT / 2);
+      ctx.lineTo(WORLD_WIDTH * 0.48, WORLD_HEIGHT / 2);
+      ctx.stroke();
 
-    ctx.fillStyle = 'rgba(251, 146, 60, 0.45)';
-    ctx.textAlign = 'right';
-    ctx.fillText('P2 DRAG ZONE', WORLD_WIDTH - 18, WORLD_HEIGHT - 12);
+      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.48)';
+      ctx.fillText('P1 ZONE (TOP)', 16, WORLD_HEIGHT / 2 - 12);
+
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.48)';
+      ctx.fillText('P2 ZONE (BOTTOM)', 16, WORLD_HEIGHT / 2 + 22);
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(WORLD_WIDTH / 2, WORLD_HEIGHT - 160);
+      ctx.lineTo(WORLD_WIDTH / 2, WORLD_HEIGHT - 12);
+      ctx.stroke();
+
+      ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.48)';
+      ctx.textAlign = 'left';
+      ctx.fillText('P1 DRAG ZONE', 18, WORLD_HEIGHT - 12);
+
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.48)';
+      ctx.textAlign = 'right';
+      ctx.fillText('P2 DRAG ZONE', WORLD_WIDTH - 18, WORLD_HEIGHT - 12);
+    }
     ctx.restore();
   }
 
-  // 4. Space Crystal Asteroids
+  // 4. World Obstacles (crystals / rocks / coral / icebergs / monoliths / mesas / basalt)
   for (const c of world.crystals) {
     const cx = c.col * CELL_SIZE + CELL_SIZE / 2;
     const cy = c.row * CELL_SIZE + CELL_SIZE / 2;
     const scale = 0.55 + (c.hp / c.maxHp) * 0.45;
     const r = 12 * scale;
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.beginPath();
-    ctx.moveTo(0, -r);
-    ctx.lineTo(r * 0.88, -r * 0.35);
-    ctx.lineTo(r * 0.65, r * 0.85);
-    ctx.lineTo(-r * 0.65, r * 0.85);
-    ctx.lineTo(-r * 0.88, -r * 0.35);
-    ctx.closePath();
-
-    if (c.poisoned) {
-      ctx.fillStyle = '#A855F7';
-      ctx.strokeStyle = '#F0ABFC';
-    } else {
-      ctx.fillStyle = c.hp >= 3 ? '#1E3A5F' : '#1E293B';
-      ctx.strokeStyle = c.hp >= 3 ? '#38BDF8' : '#7DD3FC';
-    }
-    ctx.lineWidth = 2;
-    ctx.fill();
-    ctx.stroke();
-
-    // Inner facet highlight
-    ctx.fillStyle = c.poisoned ? 'rgba(240, 171, 252, 0.35)' : 'rgba(125, 211, 252, 0.25)';
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.7);
-    ctx.lineTo(r * 0.45, -r * 0.15);
-    ctx.lineTo(0, r * 0.45);
-    ctx.lineTo(-r * 0.45, -r * 0.15);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+    drawObstacle(ctx, cx, cy, r, c.poisoned, c.hp, theme);
   }
 
   // 5. Power-Ups
@@ -191,17 +706,16 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // 6. Centipede Chains
+  // 6. Centipede Chains (biome-themed palettes)
   for (const chain of world.centipedes) {
-    // Draw from tail to head so heads render on top
     for (let i = chain.segments.length - 1; i >= 0; i--) {
       const seg = chain.segments[i];
       ctx.save();
       ctx.translate(seg.x, seg.y);
       const wiggle = Math.sin(timeSec * 14 + i * 0.8) * 2.5;
 
-      // Little energy legs
-      ctx.strokeStyle = seg.diving ? '#F472B6' : '#34D399';
+      // Energy legs
+      ctx.strokeStyle = seg.diving ? '#F472B6' : theme.pedeLegColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(-12, -5 + wiggle * 0.4);
@@ -222,38 +736,48 @@ export function renderWorld(
         ctx.fillStyle = '#DB2777';
         ctx.strokeStyle = '#FBCFE8';
       } else if (seg.isHead) {
-        ctx.fillStyle = '#059669';
-        ctx.strokeStyle = seg.hp >= 2 ? '#FBBF24' : '#6EE7B7';
+        ctx.fillStyle = theme.pedeHeadFill;
+        ctx.strokeStyle = seg.hp >= 2 ? '#FBBF24' : theme.pedeHeadStroke;
       } else {
-        ctx.fillStyle = i % 2 === 0 ? '#0F766E' : '#115E59';
-        ctx.strokeStyle = seg.hp >= 2 ? '#FBBF24' : '#2DD4BF';
+        ctx.fillStyle = i % 2 === 0 ? theme.pedeBodyEven : theme.pedeBodyOdd;
+        ctx.strokeStyle = seg.hp >= 2 ? '#FBBF24' : theme.pedeBodyStroke;
       }
       ctx.lineWidth = seg.hp >= 2 ? 3.2 : 2.2;
       ctx.fill();
       ctx.stroke();
 
       if (seg.isHead) {
-        // Glowing eyes + mandibles facing dx
-        const eyeX = seg.dx * 5;
-        ctx.fillStyle = '#FEF08A';
+        const headAngle = isHoriz
+          ? seg.diving
+            ? Math.PI
+            : seg.dy >= 0
+            ? Math.PI / 2
+            : -Math.PI / 2
+          : seg.diving
+          ? Math.PI / 2
+          : seg.dx >= 0
+          ? 0
+          : Math.PI;
+        ctx.rotate(headAngle);
+
+        ctx.fillStyle = theme.pedeEyeColor;
         ctx.beginPath();
-        ctx.arc(eyeX, -4.5, 2.8, 0, Math.PI * 2);
-        ctx.arc(eyeX, 4.5, 2.8, 0, Math.PI * 2);
+        ctx.arc(5, -4.5, 2.8, 0, Math.PI * 2);
+        ctx.arc(5, 4.5, 2.8, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = '#A7F3D0';
+        ctx.strokeStyle = theme.pedeHeadStroke;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(seg.dx * 10, -4);
-        ctx.lineTo(seg.dx * 17, -7);
-        ctx.moveTo(seg.dx * 10, 4);
-        ctx.lineTo(seg.dx * 17, 7);
+        ctx.moveTo(10, -4);
+        ctx.lineTo(17, -7);
+        ctx.moveTo(10, 4);
+        ctx.lineTo(17, 7);
         ctx.stroke();
       } else {
-        // Core dot
-        ctx.fillStyle = 'rgba(167, 243, 208, 0.55)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
         ctx.beginPath();
-        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 3.3, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -288,6 +812,7 @@ export function renderWorld(
       ctx.arc(4, -2, 2.3, 0, Math.PI * 2);
       ctx.fill();
     } else if (hz.kind === 'FLEA') {
+      if (isHoriz) ctx.rotate(Math.PI / 2);
       ctx.fillStyle = '#7C3AED';
       ctx.strokeStyle = '#DDD6FE';
       ctx.lineWidth = 2;
@@ -301,6 +826,7 @@ export function renderWorld(
       ctx.stroke();
     } else {
       // SCORPION
+      if (isHoriz) ctx.rotate(Math.PI / 2);
       ctx.fillStyle = '#C026D3';
       ctx.strokeStyle = '#F5D0FE';
       ctx.lineWidth = 2;
@@ -310,7 +836,7 @@ export function renderWorld(
       ctx.stroke();
       ctx.fillStyle = '#FEF08A';
       ctx.beginPath();
-      ctx.arc(hz.vx > 0 ? 9 : -9, -2, 2.5, 0, Math.PI * 2);
+      ctx.arc((isHoriz ? hz.vy : hz.vx) > 0 ? 9 : -9, -2, 2.5, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -320,16 +846,26 @@ export function renderWorld(
   if (world.boss) {
     const boss = world.boss;
 
-    // Danger lane telegraph when boss is about to lunge/eat downward
     if (boss.actionState === 'TELEGRAPH' || boss.actionState === 'SWOOPING') {
       ctx.save();
-      const warnAlpha = boss.actionState === 'TELEGRAPH' ? 0.16 + 0.1 * Math.sin(timeSec * 28) : 0.12;
+      const warnAlpha =
+        boss.actionState === 'TELEGRAPH' ? 0.16 + 0.1 * Math.sin(timeSec * 28) : 0.12;
       ctx.fillStyle = `rgba(251, 146, 60, ${warnAlpha.toFixed(2)})`;
-      ctx.fillRect(boss.x - boss.width * 0.36, boss.y, boss.width * 0.72, WORLD_HEIGHT - boss.y);
+      ctx.fillRect(
+        boss.x - boss.width * 0.36,
+        boss.y,
+        boss.width * 0.72,
+        WORLD_HEIGHT - boss.y,
+      );
       ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
       ctx.setLineDash([8, 6]);
       ctx.lineWidth = 2;
-      ctx.strokeRect(boss.x - boss.width * 0.36, boss.y, boss.width * 0.72, WORLD_HEIGHT - boss.y);
+      ctx.strokeRect(
+        boss.x - boss.width * 0.36,
+        boss.y,
+        boss.width * 0.72,
+        WORLD_HEIGHT - boss.y,
+      );
       ctx.restore();
     }
 
@@ -356,7 +892,6 @@ export function renderWorld(
     const flash = boss.hitFlash > 0;
 
     if (boss.kind === 'BEE') {
-      // Translucent fluttering wings
       const flap = Math.sin(timeSec * 36) * 8;
       ctx.fillStyle = 'rgba(186, 230, 253, 0.35)';
       ctx.strokeStyle = '#7DD3FC';
@@ -367,7 +902,6 @@ export function renderWorld(
       ctx.fill();
       ctx.stroke();
 
-      // Striped Hornet Body
       ctx.fillStyle = flash ? '#FEF08A' : '#F59E0B';
       ctx.strokeStyle = boss.phase === 2 ? '#F43F5E' : '#FDE047';
       ctx.lineWidth = 3;
@@ -376,13 +910,11 @@ export function renderWorld(
       ctx.fill();
       ctx.stroke();
 
-      // Dark hazard stripes
       ctx.fillStyle = '#1E1B18';
       ctx.fillRect(-34, -22, 12, 44);
       ctx.fillRect(-6, -28, 12, 56);
       ctx.fillRect(22, -22, 12, 44);
 
-      // Sharp Stinger
       ctx.fillStyle = '#FB7185';
       ctx.beginPath();
       ctx.moveTo(-8, 28);
@@ -391,14 +923,12 @@ export function renderWorld(
       ctx.closePath();
       ctx.fill();
 
-      // Angry Compound Eyes
       ctx.fillStyle = boss.phase === 2 ? '#EF4444' : '#22D3EE';
       ctx.beginPath();
       ctx.arc(-20, 8, 8, 0, Math.PI * 2);
       ctx.arc(20, 8, 8, 0, Math.PI * 2);
       ctx.fill();
     } else if (boss.kind === 'BEETLE') {
-      // Legs
       ctx.strokeStyle = '#38BDF8';
       ctx.lineWidth = 3;
       for (const side of [-1, 1]) {
@@ -410,7 +940,6 @@ export function renderWorld(
         }
       }
 
-      // Armored Beetle Shell
       ctx.fillStyle = flash ? '#FEF08A' : boss.phase === 2 ? '#0F766E' : '#1D4ED8';
       ctx.strokeStyle = boss.phase === 2 ? '#34D399' : '#60A5FA';
       ctx.lineWidth = 3;
@@ -419,7 +948,6 @@ export function renderWorld(
       ctx.fill();
       ctx.stroke();
 
-      // Center shell seam
       ctx.strokeStyle = 'rgba(255,255,255,0.4)';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -427,7 +955,6 @@ export function renderWorld(
       ctx.lineTo(0, 30);
       ctx.stroke();
 
-      // Twin Curved Rhino Pincers
       ctx.strokeStyle = '#FBBF24';
       ctx.lineWidth = 5;
       ctx.beginPath();
@@ -437,14 +964,12 @@ export function renderWorld(
       ctx.quadraticCurveTo(30, 48, 10, 46);
       ctx.stroke();
 
-      // Glowing Eyes
       ctx.fillStyle = '#FDE047';
       ctx.beginPath();
       ctx.arc(-18, 18, 6, 0, Math.PI * 2);
       ctx.arc(18, 18, 6, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // TARANTULA: 8 animated hairy legs
       const wiggle = Math.sin(timeSec * 16) * 5;
       ctx.strokeStyle = flash ? '#FEF08A' : '#C084FC';
       ctx.lineWidth = 3.5;
@@ -463,7 +988,6 @@ export function renderWorld(
         }
       }
 
-      // Tarantula Body
       ctx.fillStyle = flash ? '#FEF08A' : boss.phase === 2 ? '#881337' : '#581C87';
       ctx.strokeStyle = boss.phase === 2 ? '#FB7185' : '#E879F9';
       ctx.lineWidth = 3;
@@ -472,7 +996,6 @@ export function renderWorld(
       ctx.fill();
       ctx.stroke();
 
-      // Glowing Spider Marking
       ctx.fillStyle = '#F43F5E';
       ctx.beginPath();
       ctx.moveTo(0, -24);
@@ -482,7 +1005,6 @@ export function renderWorld(
       ctx.closePath();
       ctx.fill();
 
-      // 6 Glowing Eyes + Fangs
       ctx.fillStyle = '#FEF08A';
       for (const ex of [-16, -7, 0, 7, 16]) {
         ctx.beginPath();
@@ -502,7 +1024,7 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // 9. Distinct Boss Projectiles (Stinger, Acid Shell, Sticky Web)
+  // 9. Distinct Boss Projectiles
   for (const bp of world.bossProjectiles) {
     ctx.save();
     ctx.translate(bp.x, bp.y);
@@ -528,7 +1050,6 @@ export function renderWorld(
       ctx.fill();
       ctx.stroke();
     } else {
-      // Sticky Web (flies as silk ball, opens into radial web trap)
       const r = bp.radius;
       const fade = bp.vy === 0 && bp.trappedTimer < 1 ? Math.max(0.3, bp.trappedTimer) : 1;
       ctx.globalAlpha = fade;
@@ -540,7 +1061,6 @@ export function renderWorld(
       ctx.fill();
       ctx.stroke();
 
-      // Web spokes & inner ring
       for (let i = 0; i < 8; i++) {
         const a = (Math.PI * 2 * i) / 8;
         ctx.beginPath();
@@ -555,10 +1075,11 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // 10. Player Bullets
+  // 10. Player Bullets (aligned along flight direction)
   for (const b of world.bullets) {
     ctx.save();
     ctx.translate(b.x, b.y);
+    ctx.rotate(Math.atan2(b.vy, b.vx) + Math.PI / 2);
     ctx.fillStyle = b.color;
     ctx.shadowColor = b.color;
     ctx.shadowBlur = 8;
@@ -568,15 +1089,20 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // 11. Player Starfighters
+  // 11. Player Starfighters (oriented along stage + 180-deg flipAnim)
   for (const p of world.players) {
     if (!p.alive) continue;
     const blink = p.invulnTimer > 0 && Math.floor(timeSec * 14) % 2 === 0;
+    const shipAngle = (isHoriz ? Math.PI / 2 : 0) + p.flipAnim * Math.PI;
+
     ctx.save();
     ctx.translate(p.x, p.y);
     if (blink) ctx.globalAlpha = 0.45;
 
-    // Thruster flame
+    // Rotated starfighter body
+    ctx.save();
+    ctx.rotate(shipAngle);
+
     const flameH = 10 + Math.sin(timeSec * 36) * 4;
     ctx.fillStyle = p.id === 1 ? '#38BDF8' : '#FBBF24';
     ctx.beginPath();
@@ -586,7 +1112,6 @@ export function renderWorld(
     ctx.closePath();
     ctx.fill();
 
-    // Ship wings & fuselage
     ctx.fillStyle = p.id === 1 ? '#0E7490' : '#B45309';
     ctx.strokeStyle = p.color;
     ctx.lineWidth = 2.4;
@@ -602,13 +1127,24 @@ export function renderWorld(
     ctx.fill();
     ctx.stroke();
 
-    // Cockpit canopy
     ctx.fillStyle = '#E0F2FE';
     ctx.beginPath();
     ctx.ellipse(0, -3, 4.5, 7.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Shield bubble
+    if (p.facingFlip) {
+      ctx.strokeStyle = '#FDE047';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-5, -24);
+      ctx.lineTo(0, -30);
+      ctx.lineTo(5, -24);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Unrotated shield bubble
     if (p.shieldTimer > 0) {
       ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
       ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
@@ -619,7 +1155,7 @@ export function renderWorld(
       ctx.stroke();
     }
 
-    // Per-life 3-hit hull health meter directly under ship
+    // Unrotated per-life 3-hit hull health meter directly under ship
     const pipW = 8;
     const pipH = 4;
     const pipGap = 3;
@@ -630,15 +1166,19 @@ export function renderWorld(
     for (let segIdx = 0; segIdx < p.maxHp; segIdx++) {
       const px = startX + segIdx * (pipW + pipGap);
       ctx.fillStyle = segIdx < p.hp ? fillColor : 'rgba(148, 163, 184, 0.28)';
-      ctx.fillRect(px, 22, pipW, pipH);
+      ctx.fillRect(px, 23, pipW, pipH);
     }
 
-    // Online co-op indicator label for local player
-    if (localPlayerId && p.id === localPlayerId && world.mode === 'ONLINE_2P') {
+    if (p.facingFlip) {
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#FDE047';
+      ctx.textAlign = 'center';
+      ctx.fillText('REV', 0, 36);
+    } else if (localPlayerId && p.id === localPlayerId && world.mode === 'ONLINE_2P') {
       ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
       ctx.fillStyle = p.color;
       ctx.textAlign = 'center';
-      ctx.fillText('YOU', 0, 38);
+      ctx.fillText('YOU', 0, 37);
     }
 
     ctx.restore();
@@ -673,7 +1213,7 @@ export function renderWorld(
     const alpha = Math.min(1, world.bannerTimer * 2);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.5)';
+    ctx.strokeStyle = theme.bannerBorder;
     ctx.lineWidth = 1.5;
     const bw = 520;
     const bh = world.bannerSubtext ? 70 : 48;
@@ -696,7 +1236,7 @@ export function renderWorld(
 
     if (world.bannerSubtext) {
       ctx.font = '500 13px "Plus Jakarta Sans", sans-serif';
-      ctx.fillStyle = '#67E8F9';
+      ctx.fillStyle = theme.bannerSubColor;
       ctx.fillText(world.bannerSubtext, WORLD_WIDTH / 2, by + 48);
     }
     ctx.restore();

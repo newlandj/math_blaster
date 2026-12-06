@@ -17,10 +17,18 @@ interface GameCanvasProps {
   onPlayerInput: (input: PlayerInputPayload) => void;
 }
 
-interface ActivePointer {
-  playerId: 1 | 2;
+interface PointerTrack {
+  pointerId: number;
   lastWorldX: number;
   lastWorldY: number;
+  downAt: number;
+  movedDist: number;
+}
+
+interface TapRecord {
+  at: number;
+  x: number;
+  y: number;
 }
 
 export function GameCanvas({
@@ -29,23 +37,25 @@ export function GameCanvas({
   onPlayerInput,
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pointersRef = useRef<Map<number, ActivePointer>>(new Map());
+  const zonePointersRef = useRef<Record<1 | 2, PointerTrack[]>>({ 1: [], 2: [] });
+  const lastTapRef = useRef<Record<1 | 2, TapRecord | null>>({ 1: null, 2: null });
   const keysRef = useRef<Set<string>>(new Set());
   const targetsRef = useRef<Record<1 | 2, { x: number; y: number; firing: boolean }>>({
     1: { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT - 60, firing: false },
     2: { x: WORLD_WIDTH * 0.7, y: WORLD_HEIGHT - 60, firing: false },
   });
+  const lastSyncKeyRef = useRef<string>('');
 
-  // Sync initial targets when world resets or phase starts
-  useEffect(() => {
-    const w = worldRef.current;
-    if (!w) return;
-    for (const p of w.players) {
-      targetsRef.current[p.id] = { x: p.targetX, y: p.targetY, firing: p.firing };
+  const isKeyFiring = (playerId: 1 | 2, world: WorldSnapshot) => {
+    const keys = keysRef.current;
+    if (world.mode === 'LOCAL_2P') {
+      return playerId === 1 ? keys.has('Space') : keys.has('Enter');
     }
-  });
+    const localId: 1 | 2 = world.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
+    return playerId === localId && keys.has('Space');
+  };
 
-  // High-DPI render loop + keyboard polling
+  // High-DPI render loop + keyboard polling + phase/stage target sync
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -57,10 +67,28 @@ export function GameCanvas({
       const world = worldRef.current;
       const canvas = canvasRef.current;
 
+      if (world) {
+        const stageKey = `${world.phase}:${world.stats.wave}:${world.stats.isBossStage}`;
+        if (world.phase !== 'PLAYING') {
+          if (zonePointersRef.current[1].length > 0 || zonePointersRef.current[2].length > 0) {
+            zonePointersRef.current[1] = [];
+            zonePointersRef.current[2] = [];
+          }
+          for (const p of world.players) {
+            targetsRef.current[p.id] = { x: p.x, y: p.y, firing: false };
+          }
+        } else if (lastSyncKeyRef.current !== stageKey) {
+          for (const p of world.players) {
+            targetsRef.current[p.id] = { x: p.x, y: p.y, firing: false };
+          }
+        }
+        lastSyncKeyRef.current = stageKey;
+      }
+
       // Keyboard support for desktop play/testing
       if (world && world.phase === 'PLAYING') {
         const keys = keysRef.current;
-        const p1Speed = 420 * dt;
+        const speed = 420 * dt;
         const p1Id: 1 | 2 = world.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
 
         let p1Dx = 0;
@@ -73,9 +101,9 @@ export function GameCanvas({
 
         if (p1Dx !== 0 || p1Dy !== 0 || p1KeyFire) {
           const cur = targetsRef.current[p1Id];
-          cur.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, cur.x + p1Dx * p1Speed));
-          cur.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, cur.y + p1Dy * p1Speed));
-          cur.firing = p1KeyFire || Array.from(pointersRef.current.values()).some((pt) => pt.playerId === p1Id);
+          cur.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, cur.x + p1Dx * speed));
+          cur.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, cur.y + p1Dy * speed));
+          cur.firing = p1KeyFire || zonePointersRef.current[p1Id].length >= 2;
           onPlayerInput({
             playerId: p1Id,
             targetX: cur.x,
@@ -94,9 +122,9 @@ export function GameCanvas({
           const p2KeyFire = keys.has('Enter');
           if (p2Dx !== 0 || p2Dy !== 0 || p2KeyFire) {
             const cur2 = targetsRef.current[2];
-            cur2.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, cur2.x + p2Dx * p1Speed));
-            cur2.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, cur2.y + p2Dy * p1Speed));
-            cur2.firing = p2KeyFire || Array.from(pointersRef.current.values()).some((pt) => pt.playerId === 2);
+            cur2.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, cur2.x + p2Dx * speed));
+            cur2.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, cur2.y + p2Dy * speed));
+            cur2.firing = p2KeyFire || zonePointersRef.current[2].length >= 2;
             onPlayerInput({
               playerId: 2,
               targetX: cur2.x,
@@ -133,27 +161,58 @@ export function GameCanvas({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const world = worldRef.current;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-        if (worldRef.current?.phase === 'PLAYING') {
+        if (world?.phase === 'PLAYING') {
           e.preventDefault();
         }
       }
       keysRef.current.add(e.code);
+
+      if (!e.repeat && world && world.phase === 'PLAYING') {
+        const p1Id: 1 | 2 = world.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') {
+          const cur = targetsRef.current[p1Id];
+          const firing = keysRef.current.has('Space') || zonePointersRef.current[p1Id].length >= 2;
+          onPlayerInput({
+            playerId: p1Id,
+            targetX: cur.x,
+            targetY: cur.y,
+            firing,
+            flipToggle: true,
+          });
+        } else if (e.code === 'Slash' && world.mode === 'LOCAL_2P') {
+          const cur2 = targetsRef.current[2];
+          const firing = keysRef.current.has('Enter') || zonePointersRef.current[2].length >= 2;
+          onPlayerInput({
+            playerId: 2,
+            targetX: cur2.x,
+            targetY: cur2.y,
+            firing,
+            flipToggle: true,
+          });
+        }
+      }
     };
+
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
-      if (e.code === 'Space' && worldRef.current?.phase === 'PLAYING') {
-        const p1Id: 1 | 2 = worldRef.current.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
+      const world = worldRef.current;
+      if (!world || world.phase !== 'PLAYING') return;
+
+      if (e.code === 'Space') {
+        const p1Id: 1 | 2 = world.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
         const cur = targetsRef.current[p1Id];
-        cur.firing = Array.from(pointersRef.current.values()).some((pt) => pt.playerId === p1Id);
+        cur.firing = zonePointersRef.current[p1Id].length >= 2;
         onPlayerInput({ playerId: p1Id, targetX: cur.x, targetY: cur.y, firing: cur.firing });
       }
-      if (e.code === 'Enter' && worldRef.current?.mode === 'LOCAL_2P') {
+      if (e.code === 'Enter' && world.mode === 'LOCAL_2P') {
         const cur2 = targetsRef.current[2];
-        cur2.firing = Array.from(pointersRef.current.values()).some((pt) => pt.playerId === 2);
+        cur2.firing = zonePointersRef.current[2].length >= 2;
         onPlayerInput({ playerId: 2, targetX: cur2.x, targetY: cur2.y, firing: cur2.firing });
       }
     };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     return () => {
@@ -169,10 +228,21 @@ export function GameCanvas({
     return { wx, wy };
   };
 
+  const findPointer = (pointerId: number): { playerId: 1 | 2; index: number; track: PointerTrack } | null => {
+    for (const pid of [1, 2] as const) {
+      const idx = zonePointersRef.current[pid].findIndex((pt) => pt.pointerId === pointerId);
+      if (idx !== -1) {
+        return { playerId: pid, index: idx, track: zonePointersRef.current[pid][idx] };
+      }
+    }
+    return null;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     arcadeAudio.unlock();
     const world = worldRef.current;
     if (!world || world.phase !== 'PLAYING') return;
+    if (findPointer(e.pointerId)) return;
 
     e.currentTarget.setPointerCapture(e.pointerId);
     const { wx, wy } = toWorldPoint(e);
@@ -181,84 +251,123 @@ export function GameCanvas({
     if (world.mode === 'ONLINE_2P' && localPlayerId) {
       playerId = localPlayerId;
     } else if (world.mode === 'LOCAL_2P') {
-      playerId = wx < WORLD_WIDTH / 2 ? 1 : 2;
+      playerId =
+        world.orientation === 'HORIZONTAL'
+          ? wy < WORLD_HEIGHT / 2
+            ? 1
+            : 2
+          : wx < WORLD_WIDTH / 2
+          ? 1
+          : 2;
     }
 
+    const zone = zonePointersRef.current[playerId];
     const activePlayer = world.players.find((p) => p.id === playerId);
-    if (activePlayer) {
+    if (zone.length === 0 && activePlayer) {
       targetsRef.current[playerId] = {
         x: activePlayer.x,
         y: activePlayer.y,
-        firing: true,
+        firing: false,
       };
     }
 
-    pointersRef.current.set(e.pointerId, {
-      playerId,
+    zone.push({
+      pointerId: e.pointerId,
       lastWorldX: wx,
       lastWorldY: wy,
+      downAt: performance.now(),
+      movedDist: 0,
     });
 
     const t = targetsRef.current[playerId];
+    t.firing = zone.length >= 2 || isKeyFiring(playerId, world);
     onPlayerInput({
       playerId,
       targetX: t.x,
       targetY: t.y,
-      firing: true,
+      firing: t.firing,
     });
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const active = pointersRef.current.get(e.pointerId);
-    if (!active) return;
-
-    const { wx, wy } = toWorldPoint(e);
-    const dx = wx - active.lastWorldX;
-    const dy = wy - active.lastWorldY;
-    active.lastWorldX = wx;
-    active.lastWorldY = wy;
-
-    const t = targetsRef.current[active.playerId];
-    let nextX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, t.x + dx));
-    let nextY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, t.y + dy));
+    const found = findPointer(e.pointerId);
+    if (!found) return;
     const world = worldRef.current;
-    const activePlayer = world?.players.find((p) => p.id === active.playerId);
-    if (activePlayer) {
-      const ldx = nextX - activePlayer.x;
-      const ldy = nextY - activePlayer.y;
-      const ldist = Math.hypot(ldx, ldy);
-      if (ldist > 72) {
-        nextX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, activePlayer.x + (ldx / ldist) * 72));
-        nextY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, activePlayer.y + (ldy / ldist) * 72));
+    if (!world || world.phase !== 'PLAYING') return;
+
+    const { playerId, index, track } = found;
+    const { wx, wy } = toWorldPoint(e);
+    const dx = wx - track.lastWorldX;
+    const dy = wy - track.lastWorldY;
+    track.lastWorldX = wx;
+    track.lastWorldY = wy;
+    track.movedDist += Math.hypot(dx, dy);
+
+    const t = targetsRef.current[playerId];
+
+    // Only the primary (first) finger in the zone steers the ship
+    if (index === 0) {
+      let nextX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, t.x + dx));
+      let nextY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, t.y + dy));
+      const activePlayer = world.players.find((p) => p.id === playerId);
+      if (activePlayer) {
+        const ldx = nextX - activePlayer.x;
+        const ldy = nextY - activePlayer.y;
+        const ldist = Math.hypot(ldx, ldy);
+        if (ldist > 72) {
+          nextX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, activePlayer.x + (ldx / ldist) * 72));
+          nextY = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, activePlayer.y + (ldy / ldist) * 72));
+        }
       }
+      t.x = nextX;
+      t.y = nextY;
     }
-    t.x = nextX;
-    t.y = nextY;
-    t.firing = true;
+
+    const zone = zonePointersRef.current[playerId];
+    t.firing = zone.length >= 2 || isKeyFiring(playerId, world);
 
     onPlayerInput({
-      playerId: active.playerId,
+      playerId,
       targetX: t.x,
       targetY: t.y,
-      firing: true,
+      firing: t.firing,
     });
   };
 
-  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const active = pointersRef.current.get(e.pointerId);
-    if (!active) return;
-    pointersRef.current.delete(e.pointerId);
+  const handlePointerEnd = (e: React.PointerEvent<HTMLCanvasElement>, cancelled = false) => {
+    const found = findPointer(e.pointerId);
+    if (!found) return;
 
-    const stillHeld = Array.from(pointersRef.current.values()).some(
-      (pt) => pt.playerId === active.playerId,
-    );
-    const t = targetsRef.current[active.playerId];
-    t.firing = stillHeld;
+    const { playerId, index, track } = found;
+    const zone = zonePointersRef.current[playerId];
+    zone.splice(index, 1);
+
+    const world = worldRef.current;
+    const now = performance.now();
+    const { wx, wy } = toWorldPoint(e);
+    let flipToggle = false;
+
+    if (!cancelled && world?.phase === 'PLAYING') {
+      const isCleanTap = now - track.downAt < 260 && track.movedDist < 20;
+      if (isCleanTap) {
+        const prev = lastTapRef.current[playerId];
+        if (prev && now - prev.at < 340 && Math.hypot(wx - prev.x, wy - prev.y) < 60) {
+          flipToggle = true;
+          lastTapRef.current[playerId] = null;
+        } else {
+          lastTapRef.current[playerId] = { at: now, x: wx, y: wy };
+        }
+      }
+    }
+
+    const t = targetsRef.current[playerId];
+    t.firing = zone.length >= 2 || (world ? isKeyFiring(playerId, world) : false);
     onPlayerInput({
-      playerId: active.playerId,
+      playerId,
       targetX: t.x,
       targetY: t.y,
-      firing: stillHeld,
+      firing: t.firing,
+      ...(flipToggle ? { flipToggle: true } : {}),
     });
   };
 
@@ -267,8 +376,8 @@ export function GameCanvas({
       ref={canvasRef}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
+      onPointerUp={(e) => handlePointerEnd(e, false)}
+      onPointerCancel={(e) => handlePointerEnd(e, true)}
       className="touch-arena h-full w-auto max-w-full aspect-[6/7] rounded-2xl border border-white/10 shadow-2xl bg-[#050814]"
     />
   );
