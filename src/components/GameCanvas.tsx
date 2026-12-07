@@ -103,7 +103,7 @@ export function GameCanvas({
           const cur = targetsRef.current[p1Id];
           cur.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, cur.x + p1Dx * speed));
           cur.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, cur.y + p1Dy * speed));
-          cur.firing = p1KeyFire || zonePointersRef.current[p1Id].length >= 2;
+          cur.firing = p1KeyFire || zonePointersRef.current[p1Id].length >= 1;
           onPlayerInput({
             playerId: p1Id,
             targetX: cur.x,
@@ -124,7 +124,7 @@ export function GameCanvas({
             const cur2 = targetsRef.current[2];
             cur2.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, cur2.x + p2Dx * speed));
             cur2.y = Math.max(PLAYER_MIN_Y, Math.min(PLAYER_MAX_Y, cur2.y + p2Dy * speed));
-            cur2.firing = p2KeyFire || zonePointersRef.current[2].length >= 2;
+            cur2.firing = p2KeyFire || zonePointersRef.current[2].length >= 1;
             onPlayerInput({
               playerId: 2,
               targetX: cur2.x,
@@ -173,7 +173,7 @@ export function GameCanvas({
         const p1Id: 1 | 2 = world.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
         if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') {
           const cur = targetsRef.current[p1Id];
-          const firing = keysRef.current.has('Space') || zonePointersRef.current[p1Id].length >= 2;
+          const firing = keysRef.current.has('Space') || zonePointersRef.current[p1Id].length >= 1;
           onPlayerInput({
             playerId: p1Id,
             targetX: cur.x,
@@ -183,7 +183,7 @@ export function GameCanvas({
           });
         } else if (e.code === 'Slash' && world.mode === 'LOCAL_2P') {
           const cur2 = targetsRef.current[2];
-          const firing = keysRef.current.has('Enter') || zonePointersRef.current[2].length >= 2;
+          const firing = keysRef.current.has('Enter') || zonePointersRef.current[2].length >= 1;
           onPlayerInput({
             playerId: 2,
             targetX: cur2.x,
@@ -203,12 +203,12 @@ export function GameCanvas({
       if (e.code === 'Space') {
         const p1Id: 1 | 2 = world.mode === 'ONLINE_2P' && localPlayerId ? localPlayerId : 1;
         const cur = targetsRef.current[p1Id];
-        cur.firing = zonePointersRef.current[p1Id].length >= 2;
+        cur.firing = zonePointersRef.current[p1Id].length >= 1;
         onPlayerInput({ playerId: p1Id, targetX: cur.x, targetY: cur.y, firing: cur.firing });
       }
       if (e.code === 'Enter' && world.mode === 'LOCAL_2P') {
         const cur2 = targetsRef.current[2];
-        cur2.firing = zonePointersRef.current[2].length >= 2;
+        cur2.firing = zonePointersRef.current[2].length >= 1;
         onPlayerInput({ playerId: 2, targetX: cur2.x, targetY: cur2.y, firing: cur2.firing });
       }
     };
@@ -267,7 +267,7 @@ export function GameCanvas({
       targetsRef.current[playerId] = {
         x: activePlayer.x,
         y: activePlayer.y,
-        firing: false,
+        firing: true,
       };
     }
 
@@ -280,7 +280,7 @@ export function GameCanvas({
     });
 
     const t = targetsRef.current[playerId];
-    t.firing = zone.length >= 2 || isKeyFiring(playerId, world);
+    t.firing = zone.length >= 1 || isKeyFiring(playerId, world);
     onPlayerInput({
       playerId,
       targetX: t.x,
@@ -324,7 +324,7 @@ export function GameCanvas({
     }
 
     const zone = zonePointersRef.current[playerId];
-    t.firing = zone.length >= 2 || isKeyFiring(playerId, world);
+    t.firing = zone.length >= 1 || isKeyFiring(playerId, world);
 
     onPlayerInput({
       playerId,
@@ -361,7 +361,7 @@ export function GameCanvas({
     }
 
     const t = targetsRef.current[playerId];
-    t.firing = zone.length >= 2 || (world ? isKeyFiring(playerId, world) : false);
+    t.firing = zone.length >= 1 || (world ? isKeyFiring(playerId, world) : false);
     onPlayerInput({
       playerId,
       targetX: t.x,

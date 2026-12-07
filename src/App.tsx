@@ -418,7 +418,7 @@ export default function App() {
               <span>Adaptive Math Tiers 1–4</span>
             </div>
             <p className="text-xs font-mono text-cyan-200/90 mb-6">
-              Controls: 1 finger moves · Add 2nd finger to shoot · Double-tap (or Shift / F) flips 180°
+              Controls: Touch or click &amp; drag to steer and fire · Double-tap (or Shift / F) flips 180°
             </p>
 
             {/* Mode Launch Buttons */}
@@ -433,7 +433,7 @@ export default function App() {
                   Solo Mission
                 </span>
                 <span className="text-xs font-medium text-slate-900/80 mt-0.5">
-                  1 Player · 1-finger steer, 2nd fires
+                  1 Player · Drag &amp; blast
                 </span>
               </button>
 

@@ -461,7 +461,7 @@ export function createNewWorld(
       bossesDefeated: 0,
     },
     bannerText: `LEVEL 1 · ${theme.worldName}`,
-    bannerSubtext: `${totalCreatures} Starpedes · 1 finger moves, 2nd finger fires, double-tap flips!`,
+    bannerSubtext: `${totalCreatures} Starpedes · Drag to blast, double-tap to flip 180°!`,
     bannerTimer: 2.6,
     transition: {
       kind: 'INTRO',

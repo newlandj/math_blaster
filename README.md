@@ -4,8 +4,7 @@ A kid-friendly **Space Blaster** arcade game built for **iPad touch play** and d
 
 ## Touch & Desktop Controls
 
-- **Steer (Move Without Shooting)**: Drag with **1 finger** anywhere in your zone to fly stealthily around obstacles without firing.
-- **Fire Blasters**: Add a **2nd finger** anywhere in your zone to shoot while your 1st finger steers; lift the 2nd finger to stop shooting.
+- **Steer & Blast**: Touch (or click) and drag anywhere in your zone to steer and auto-fire blasters.
 - **Flip 180° (Shoot Backwards)**: **Double-tap** anywhere in your zone (or tap the **⇄** HUD button) to spin your spacecraft around and blast enemies behind you.
 - **Desktop Keyboard**: Move with **Arrow Keys / WASD**, hold **Space** to shoot, and press **Shift** or **F** to flip (Player 2 in Same-iPad Co-op uses **IJKL**, **Enter**, and **/**).
 
